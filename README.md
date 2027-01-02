@@ -27,6 +27,8 @@ LibriSync signs in to Audible as an iPhone. **Enable Widevine Support (Experimen
 **Advanced** on the sign-in screen, signs in as an Android phone instead
 ([how registration works](AUDIBLE_DEVICE_REGISTRATION.md)). To change it later, open the
 account under **Accounts** and choose **Sign In Again**. It isn't in the Google Play version.
+Choosing xHE-AAC or Spatial in Settings → Audible Audio Quality does the same for new
+sign-ins, and asks an iPhone account to sign in again as Android.
 
 **Browse & download free audiobooks**
 Discover thousands of free public domain audiobooks from LibriVox. No account needed:
@@ -47,6 +49,17 @@ books are DRM-free to begin with.
 **Your choice of format**
 Save each book as a single chaptered M4B, or as a folder of MP3s split by chapter, with
 cover art and tags on every file. One setting covers every store.
+
+**Audible's own renditions**
+In **Settings → Audible Audio Quality**, choose **xHE-AAC** (the Android app's everyday
+codec) or **Spatial** (Dolby E-AC-3/Atmos, every channel kept) instead of Standard
+(AAC-LC). Audible delivers both under Widevine DRM; the book is decrypted on your
+phone through its own Widevine L1 module and copied into the M4B without re-encoding,
+so the file holds exactly the audio Audible served. Needs a phone with hardware-backed
+Widevine, an Android registration and the single-file format; otherwise the Standard
+download is used. Tap an Audible book for its **Available versions**, and filter the
+library to titles offered in spatial audio. GitHub version only; Google Play builds
+don't include it.
 
 **Smart file organization**
 Choose how books are laid out on your device: flat files, Author/Book, or

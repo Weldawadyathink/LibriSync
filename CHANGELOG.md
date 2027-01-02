@@ -10,8 +10,22 @@ Start an entry with "GitHub version only:" when it isn't in the Google Play vers
 ## Unreleased
 
 - GitHub version only: Enable Widevine Support (Experimental), under Advanced when you sign
-  in to Audible, prepares an account for xHE-AAC and Dolby Atmos downloads in a later
-  version. Use Sign In Again to change it later and keep your library and downloads.
+  in to Audible, signs in as an Android phone, which Audible gives its xHE-AAC and Dolby
+  Atmos downloads to. Use Sign In Again to change it later and keep your library and
+  downloads.
+- GitHub version only: Settings → Audible Audio Quality. **xHE-AAC** saves the rendition
+  the Audible app plays on Android (better speech quality at the same size than the AAC-LC
+  file), and **Spatial** saves Dolby E-AC-3/Atmos titles with every channel, where before
+  they were downmixed to stereo. Both are kept exactly as Audible encoded them: the book is
+  decrypted on your phone through its Widevine DRM and copied into the M4B without
+  re-encoding. Needs a phone with hardware-backed Widevine (L1), an Android registration and
+  the Single file format; otherwise the Standard (AAC-LC) download is used, as before.
+- GitHub version only: Audible serves xHE-AAC and Spatial to Android registrations only.
+  Choosing either asks an iPhone account to sign in again as Android, and a new sign-in
+  then preselects Android. Standard quality is not affected.
+- New: a book's detail sheet lists its **Available versions** from your last sync, with a
+  **Check Audible** button, and the library filter can show only titles offered in spatial
+  audio.
 
 ## v0.0.39
 

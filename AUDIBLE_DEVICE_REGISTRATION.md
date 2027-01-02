@@ -22,6 +22,27 @@ device can still appear under **Devices** on Amazon.
 | Registration domain | `Device` | `DeviceLegacy` |
 | Current profile | `iphone-4.60` | `android-26.34.07` |
 
+## xHE-AAC and Spatial need an Android registration
+
+Audible licenses two renditions only to Android registrations: **xHE-AAC** (the Android
+app's everyday codec) and **spatial audio** (Dolby E-AC-3/Atmos). Both come under
+Widevine DRM as an MPEG-DASH stream, which LibriSync decrypts on the phone through its
+own Widevine L1 module — the content key never leaves the device — and copies into the
+M4B without re-encoding.
+
+The **Audible Audio Quality** setting (Settings) chooses Standard, xHE-AAC or Spatial.
+With xHE-AAC or Spatial selected:
+
+- a new sign-in preselects Android (the **Advanced** checkbox shows ticked);
+- an iPhone account's card under **Accounts** says its books download in Standard
+  quality until it signs in again, and **Sign In Again** registers it as Android;
+- choosing the quality in Settings names the accounts this affects and offers to open
+  **Accounts**.
+
+Standard quality never asks for a device: an iPhone registration downloads it as
+before. A phone without hardware-backed Widevine (L1), or the MP3 output format, uses the
+Standard download whatever the setting says, and is not asked to sign in as Android.
+
 ## Profiles
 
 A profile is a device family and its version values under an id. The account
