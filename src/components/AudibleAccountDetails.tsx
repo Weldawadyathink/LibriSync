@@ -18,7 +18,7 @@ import {
   registrationStatus,
 } from '../services/providers/audible';
 import { isDemoAccount } from '../services/demo/demoMode';
-import { isWidevineEnabled } from '../config/widevine';
+import widevine from '../widevine';
 
 interface Props {
   account: Account;
@@ -227,8 +227,8 @@ export default function AudibleAccountDetails({ account, onAccountUpdated, onSig
       {!!onSignInAgain && (
         <View style={styles.card}>
           <Text style={styles.label}>Sign-in</Text>
-          {isWidevineEnabled() && registration?.family === 'android' && (
-            <Text style={styles.value}>Widevine support on</Text>
+          {widevine && registration?.family === 'android' && (
+            <Text style={styles.value}>{widevine.androidAccountNote}</Text>
           )}
           <Text style={styles.caption}>
             {legacyRegistration
