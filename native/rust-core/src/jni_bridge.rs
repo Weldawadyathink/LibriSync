@@ -60,6 +60,24 @@ use std::sync::Mutex;
 #[cfg(feature = "widevine")]
 mod widevine;
 
+/// Rust's `log` output goes to logcat, under the tag `rust_core`, from the moment the
+/// library is loaded. The core reports what it decided at `info` and what went wrong at
+/// `warn!` (a licence Audible granted as another scheme, a download that ended short);
+/// without a logger installed those lines are dropped, and the app shows only the
+/// consequence.
+#[no_mangle]
+pub extern "system" fn JNI_OnLoad(
+    _vm: jni::JavaVM,
+    _reserved: *mut core::ffi::c_void,
+) -> jni::sys::jint {
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_tag("rust_core")
+            .with_max_level(log::LevelFilter::Info),
+    );
+    jni::sys::JNI_VERSION_1_6
+}
+
 // Lazy static tokio runtime for async operations
 lazy_static::lazy_static! {
     static ref RUNTIME: tokio::runtime::Runtime =
@@ -1882,6 +1900,41 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetBoo
         .into_raw()
 }
 
+/// Read an Audible title's synced audio versions or check its catalogue on request.
+#[no_mangle]
+pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetBookAudioVersions(
+    mut env: JNIEnv,
+    _class: JClass,
+    params_json: JString,
+) -> jstring {
+    #[derive(Deserialize)]
+    struct Params {
+        db_path: String,
+        asin: String,
+        #[serde(default)]
+        check_catalog: bool,
+    }
+
+    let params = jstring_to_string(&mut env, params_json);
+    let response = catch_panic(move || {
+        result_to_json(params.and_then(|json| {
+            let params: Params = serde_json::from_str(&json)?;
+            RUNTIME.block_on(async {
+                let db = crate::storage::Database::new(&params.db_path).await?;
+                crate::api::library::get_book_audio_versions(
+                    &db,
+                    &params.asin,
+                    params.check_catalog,
+                )
+                .await
+            })
+        }))
+    });
+    env.new_string(response)
+        .expect("Failed to create Java string")
+        .into_raw()
+}
+
 /// Search books by title
 ///
 /// # Arguments (JSON string)
@@ -2006,6 +2059,8 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetBoo
             include_podcasts: Option<bool>,
             #[serde(default)]
             podcasts_only: bool,
+            #[serde(default)]
+            spatial_only: bool,
             // Multi-select filters; the single-value fields above are kept
             // for backward compatibility and merged in.
             #[serde(default)]
@@ -2043,6 +2098,7 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetBoo
                 query_params.origin_asin = params.origin_asin;
                 query_params.include_podcasts = params.include_podcasts.unwrap_or(true);
                 query_params.podcasts_only = params.podcasts_only;
+                query_params.spatial_only = params.spatial_only;
                 query_params.limit = params.limit;
                 query_params.offset = params.offset;
 
@@ -3253,6 +3309,14 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetDow
             /// any refresh is saved (see `licence_client`).
             #[serde(rename = "dbPath", alias = "db_path", default)]
             db_path: Option<String>,
+            /// Optional: `"xhe"` or `"spatial"`, the Widevine rendition to ask for first
+            /// (`api::widevine::WidevineRendition`). A licence granted as Widevine comes
+            /// back with `file_type: "widevine"` and the PSSH to licence it with; any
+            /// other answer is the ordinary licence. Unset, or a name this build does
+            /// not know, asks for the standard ADRM licence.
+            #[cfg(feature = "widevine")]
+            #[serde(default)]
+            widevine: Option<String>,
         }
 
         match (move || -> crate::Result<String> {
@@ -3260,7 +3324,9 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetDow
             let params: Params = serde_json::from_str(&params_str)
                 .map_err(|e| crate::LibationError::InvalidInput(format!("Invalid JSON: {}", e)))?;
 
-            let result = RUNTIME.block_on(async {
+            // The licence data as JSON: a Widevine licence has a different shape from the
+            // standard one, so the block yields JSON rather than one struct for both.
+            let result: serde_json::Value = RUNTIME.block_on(async {
                 let quality = match params.quality.as_str() {
                     "Low" => crate::api::content::DownloadQuality::Low,
                     "Normal" => crate::api::content::DownloadQuality::Normal,
@@ -3272,9 +3338,32 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetDow
                 let client =
                     licence_client(&params.account_json, params.db_path.as_deref(), &params.asin)
                         .await?;
-                let license = client
-                    .build_download_license(&params.asin, quality, false)
-                    .await?;
+                // A build without Widevine (the Play Store build; the `widevine` cargo
+                // feature) asks for the standard licence, whatever the caller passed.
+                #[cfg(feature = "widevine")]
+                let rendition = params
+                    .widevine
+                    .as_deref()
+                    .and_then(crate::api::widevine::WidevineRendition::parse);
+                #[cfg(feature = "widevine")]
+                let license = match rendition {
+                    Some(rendition) => {
+                        match client
+                            .build_download_license_preferring_widevine(&params.asin, quality, rendition)
+                            .await?
+                        {
+                            crate::api::widevine::LicensedDownload::Widevine(widevine) => {
+                                // The licence data for the Widevine path; the standard
+                                // licence's fields below do not apply to it.
+                                return widevine::widevine_license_info(widevine).await;
+                            }
+                            crate::api::widevine::LicensedDownload::Standard(license) => license,
+                        }
+                    }
+                    None => client.build_download_license(&params.asin, quality, false).await?,
+                };
+                #[cfg(not(feature = "widevine"))]
+                let license = client.build_download_license(&params.asin, quality, false).await?;
 
                 // A 4-byte key is activation bytes, i.e. the legacy AAX fallback path
                 // (FFmpeg takes -activation_bytes); 16 bytes is an AAXC key + IV pair.
@@ -3370,7 +3459,7 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetDow
                     }
                 };
 
-                Ok::<_, crate::LibationError>(LicenseInfo {
+                let license = LicenseInfo {
                     download_url: license.download_url,
                     total_bytes,
                     drm_type: format!("{:?}", license.drm_type),
@@ -3381,6 +3470,9 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGetDow
                     activation_bytes,
                     request_headers,
                     throttled_fallback: license.throttled_fallback,
+                };
+                serde_json::to_value(license).map_err(|e| {
+                    crate::LibationError::InternalError(format!("Could not serialize the licence: {e}"))
                 })
             })?;
 
