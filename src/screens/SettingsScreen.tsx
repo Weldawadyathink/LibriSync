@@ -38,6 +38,7 @@ import { useActiveDownloadCount } from '../hooks/useActiveDownloadCount';
 import { getLastSyncReport } from '../services/diagnostics';
 import { checkForUpdate, isGithubReleaseBuild, type UpdateInfo } from '../utils/versionCheck';
 import { isServerModeEnabled } from '../config/serverMode';
+import widevine from '../widevine';
 import ServerSettingsSection from '../components/server/ServerSettingsSection';
 import {
   describeAbort,
@@ -1084,6 +1085,10 @@ export default function SettingsScreen({ navigation }: any) {
               <Text style={styles.buttonText}>{getDownloadFormatLabel(downloadFormat)}</Text>
             </TouchableOpacity>
           </View>
+
+          {widevine && (
+            <widevine.AudioQuality onOpenAccounts={() => navigation.navigate('Accounts')} />
+          )}
 
           <View style={styles.settingItem}>
             <View style={styles.settingInfo}>

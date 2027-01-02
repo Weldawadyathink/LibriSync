@@ -4,6 +4,7 @@
  * it is null without Widevine. See docs/widevine-builds.md.
  */
 import { requireOptionalNativeModule } from 'expo-modules-core';
+import AudioQuality from './AudioQuality';
 import SignInOption from './SignInOption';
 import type { WidevineUi } from './types';
 
@@ -11,7 +12,13 @@ import type { WidevineUi } from './types';
 const native = requireOptionalNativeModule<{ hasWidevine?: () => boolean }>('ExpoRustBridge');
 
 const ui: WidevineUi | null = typeof native?.hasWidevine === 'function'
-  ? { SignInOption, androidAccountNote: 'Widevine support on' }
+  ? {
+      SignInOption,
+      AudioQuality,
+      androidAccountNote: 'Widevine support on',
+      needsAndroidNote: 'xHE-AAC and Spatial need this account registered as an Android phone. '
+        + 'Until you sign in again, its books download in Standard quality.',
+    }
   : null;
 
 export default ui;
