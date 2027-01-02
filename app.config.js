@@ -116,7 +116,11 @@ export default {
       // Set GITHUB_RELEASE=true during CI/APK builds to enable update checks
       isGithubRelease: process.env.GITHUB_RELEASE === 'true',
       // Connected mode; see enableServerMode above.
-      enableServerMode
+      enableServerMode,
+      // Never in Google Play builds. GitHub releases and development have it; any other
+      // build (F-Droid) has to ask with ENABLE_WIDEVINE=true.
+      enableWidevine: ['GITHUB_RELEASE', 'ENABLE_WIDEVINE'].some((name) => process.env[name] === 'true')
+        || process.env.NODE_ENV === 'development'
     }
   }
 };

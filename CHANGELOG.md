@@ -6,8 +6,9 @@ history (no changelog was kept before v0.0.24), so wording is approximate.
 
 ## Unreleased
 
-- Choose iPhone or Android when signing in to Audible. Each account remembers its own
-  choice. Use Sign In Again to switch devices and keep your library and downloads.
+- GitHub version only: Enable Widevine Support (Experimental), under Advanced when you sign
+  in to Audible, prepares an account for xHE-AAC and Dolby Atmos downloads in a later
+  version. Use Sign In Again to change it later and keep your library and downloads.
 
 ## v0.0.39
 

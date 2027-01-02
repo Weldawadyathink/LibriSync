@@ -14,6 +14,7 @@ import {
 } from '../../modules/expo-rust-bridge';
 import type { Account, AudibleFamily, Locale } from '../../modules/expo-rust-bridge';
 import { useProviders } from '../contexts/ProvidersContext';
+import { isWidevineEnabled } from '../config/widevine';
 import { DEMO_ACCOUNT } from '../services/demo/demoData';
 import { useStyles } from '../hooks/useStyles';
 import { useTheme } from '../styles/theme';
@@ -67,6 +68,22 @@ export default function LoginScreen({
   const [choice, setChoice] = useState<AudibleFamily>();
   const preferred = choice ?? initialFamily;
   const family = preferred && options?.available.includes(preferred) ? preferred : options?.default_family;
+  const fixedRegion = regionCode
+    ? REGIONS.find((region) => region.code === regionCode.toLowerCase()) ?? null
+    : null;
+  // A store we don't list: signing in to any other would be another account, so offer
+  // nothing (not the full picker, and not Demo Mode) and say why.
+  const unknownRegion = !!regionCode && !fixedRegion;
+  const offeredRegions = fixedRegion ? [fixedRegion] : unknownRegion ? [] : REGIONS;
+
+  // Audible gives its Widevine editions to Android registrations only, so enabling
+  // support means signing in as one. Nothing to offer if Android is the default anyway.
+  const canChooseWidevine = isWidevineEnabled() && !unknownRegion
+    && options?.default_family === 'iphone' && options.available.includes('android');
+  const widevine = family === 'android';
+  // Open from the start for an account that already has it, so it isn't kept unseen.
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>();
+  const showAdvanced = advancedOpen ?? initialFamily === 'android';
   const [isLoading, setIsLoading] = useState(false);
   const [signIn, setSignIn] = useState<SignIn | null>(null);
   const [cookiesReady, setCookiesReady] = useState(false);
@@ -77,14 +94,6 @@ export default function LoginScreen({
     attempt: SignIn;
     phase: 'blank' | 'preparing' | 'ready' | 'exchanging';
   } | null>(null);
-
-  const fixedRegion = regionCode
-    ? REGIONS.find((region) => region.code === regionCode.toLowerCase()) ?? null
-    : null;
-  // A store we don't list: signing in to any other would be another account, so offer
-  // nothing (not the full picker, and not Demo Mode) and say why.
-  const unknownRegion = !!regionCode && !fixedRegion;
-  const offeredRegions = fixedRegion ? [fixedRegion] : unknownRegion ? [] : REGIONS;
 
   // The picker follows profile updates. An open WebView keeps the registration
   // Rust chose for its serial until the user finishes or goes back.
@@ -242,36 +251,6 @@ export default function LoginScreen({
             </Text>
           )}
 
-          {!unknownRegion && options && (
-            <View style={styles.devicePicker}>
-              <Text style={styles.deviceLabel}>Register this account as</Text>
-              <View style={styles.deviceRow} accessibilityRole="radiogroup">
-                {options.available.map((option) => {
-                  const selected = option === family;
-                  const name = option === 'iphone' ? 'iPhone' : 'Android';
-                  return (
-                    <TouchableOpacity
-                      key={option}
-                      accessibilityRole="radio"
-                      accessibilityLabel={name}
-                      accessibilityState={{ checked: selected }}
-                      style={[styles.deviceOption, selected && { borderColor: colors.accent }]}
-                      onPress={() => setChoice(option)}
-                      disabled={isLoading}
-                    >
-                      <Ionicons
-                        name={selected ? 'radio-button-on' : 'radio-button-off'}
-                        color={selected ? colors.accent : colors.textSecondary}
-                        size={20}
-                      />
-                      <Text style={styles.regionName}>{name}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-          )}
-
           {onCancel && (
             <TouchableOpacity
               style={styles.cancelButton}
@@ -307,6 +286,47 @@ export default function LoginScreen({
               </TouchableOpacity>
             ))}
           </View>
+
+          {canChooseWidevine && (
+            <View style={styles.advanced}>
+              <TouchableOpacity
+                style={styles.advancedToggle}
+                onPress={() => setAdvancedOpen(!showAdvanced)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showAdvanced }}
+                disabled={isLoading}
+              >
+                <Text style={styles.advancedText}>Advanced</Text>
+                <Ionicons
+                  name={showAdvanced ? 'chevron-up' : 'chevron-down'}
+                  color={colors.textSecondary}
+                  size={16}
+                />
+              </TouchableOpacity>
+              {showAdvanced && (
+                <TouchableOpacity
+                  style={styles.checkboxRow}
+                  onPress={() => setChoice(widevine ? 'iphone' : 'android')}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: widevine }}
+                  disabled={isLoading}
+                >
+                  <Ionicons
+                    name={widevine ? 'checkbox' : 'square-outline'}
+                    color={widevine ? colors.accent : colors.textSecondary}
+                    size={24}
+                  />
+                  <View style={styles.checkboxText}>
+                    <Text style={styles.checkboxLabel}>Enable Widevine Support (Experimental)</Text>
+                    <Text style={styles.regionDomain}>
+                      Prepares this account for xHE-AAC and Dolby Atmos downloads, which are
+                      coming in a later version.
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {isLoading && (
             <View style={styles.loadingContainer}>
@@ -374,30 +394,34 @@ const createStyles = (theme: Theme) => ({
     marginBottom: theme.spacing.xl,
     color: theme.colors.error,
   },
-  devicePicker: {
-    gap: theme.spacing.sm,
-    marginBottom: theme.spacing.md,
-  },
-  deviceLabel: {
-    ...theme.typography.body,
-    fontWeight: '600' as const,
-    textAlign: 'center' as const,
-  },
-  deviceRow: {
-    flexDirection: 'row' as const,
+  advanced: {
+    marginTop: theme.spacing.lg,
     gap: theme.spacing.sm,
   },
-  deviceOption: {
-    flex: 1,
-    minHeight: 48,
+  advancedToggle: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
-    gap: theme.spacing.sm,
-    borderWidth: 1,
-    borderRadius: 12,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.backgroundSecondary,
+    gap: theme.spacing.xs,
+    padding: theme.spacing.sm,
+  },
+  advancedText: {
+    ...theme.typography.caption,
+    color: theme.colors.textSecondary,
+  },
+  checkboxRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: theme.spacing.md,
+    padding: theme.spacing.md,
+  },
+  checkboxLabel: {
+    ...theme.typography.body,
+    fontWeight: '600' as const,
+  },
+  checkboxText: {
+    flex: 1,
+    gap: theme.spacing.xs,
   },
   // Same shape as a region card, with a subtle accent border to hint it's special.
   demoCard: {

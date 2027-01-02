@@ -2,15 +2,15 @@
 
 ## Choose a device for an account
 
-In **Accounts → Add Account → Audible**, choose **iPhone** or **Android** and then
-your Audible store. iPhone is the built-in default. You can use an iPhone registration
-for one account and an Android registration for another on the same phone.
+Sign-ins are iPhone by default. In **Accounts → Add Account → Audible**, open **Advanced**
+and tick **Enable Widevine Support (Experimental)** to register as Android instead: Audible
+gives its Widevine editions to Android registrations only. Builds for Google Play don't offer
+this (`extra.enableWidevine` in `app.config.js`). Each account has its own registration.
 
-Open an account under **Accounts** to see which device it uses. To change it, choose
-**Sign In Again**, pick the other device and use the same Amazon login. LibriSync
-keeps the account's library, downloads and additional marketplaces. Each Amazon user
-and home store has one active registration in LibriSync. The previous device can
-still appear under **Devices** on Amazon.
+To change it, open the account under **Accounts**, choose **Sign In Again** and use the same
+Amazon login. LibriSync keeps the account's library, downloads and additional marketplaces.
+Each Amazon user and home store has one active registration in LibriSync. The previous
+device can still appear under **Devices** on Amazon.
 
 | | iPhone | Android |
 |---|---|---|
@@ -48,15 +48,15 @@ branch through its existing client profile update check. The `audible_registrati
 section uses format 1. The file's top-level schema stays at 1 so older apps can
 continue to use it.
 
-- Set `default_family` to `iphone` or `android` to preselect a device for new sign-ins.
+- Set `default_family` to `iphone` or `android` to choose the device for new sign-ins.
 - When changing version fields in `profiles`, give the profile a new ID that starts
   with its family name and a hyphen. Existing registrations keep their original values.
 - Add a refused profile ID to `sign_in_again` to prompt only accounts using that ID.
-  A retired profile is hidden from the picker. Keep the default profile available.
+  A retired Android profile hides the Widevine option. Keep the default profile available.
 - Update `issued` when publishing changes. If the built-in profiles change, also update
   `COMPILED_ISSUED` in [client_profiles.rs](native/rust-core/src/client_profiles.rs).
 
-The device picker updates after the startup check. A sign-in
+The sign-in screen updates after the startup check. A sign-in
 already in progress keeps the profile it started with, including its versions.
 
 Before publishing, run `cargo test --locked --lib client_profiles::tests` from
