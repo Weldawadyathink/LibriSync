@@ -34,7 +34,9 @@
 
 pub mod activation;
 pub mod aax;
+#[cfg(feature = "widevine")]
 pub mod aaxc;
+#[cfg(feature = "widevine")]
 pub mod widevine;
 
 // Re-export commonly used types from activation module
@@ -53,4 +55,5 @@ pub use aax::{
 };
 
 // Re-export AAXC decrypter (placeholder for now)
+#[cfg(feature = "widevine")]
 pub use aaxc::AaxcDecrypter;

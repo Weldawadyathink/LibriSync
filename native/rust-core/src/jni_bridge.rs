@@ -57,6 +57,9 @@ use std::panic::{self, AssertUnwindSafe};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+#[cfg(feature = "widevine")]
+mod widevine;
+
 // Lazy static tokio runtime for async operations
 lazy_static::lazy_static! {
     static ref RUNTIME: tokio::runtime::Runtime =
