@@ -4,6 +4,9 @@ All notable user-facing changes to LibriSync. Entries are phrased for the
 Google Play "What's new" field. Earlier entries were reconstructed from git
 history (no changelog was kept before v0.0.24), so wording is approximate.
 
+Start an entry with "GitHub version only:" when it isn't in the Google Play version.
+`scripts/release-notes.sh <version> --play` prints the notes for Google Play without it.
+
 ## Unreleased
 
 - GitHub version only: Enable Widevine Support (Experimental), under Advanced when you sign
