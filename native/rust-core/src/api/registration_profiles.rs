@@ -22,6 +22,11 @@
 //! ([`Identity::registration`]). Token refresh follows that profile even if the
 //! default for new sign-ins changes. The API's device headers are still the
 //! Android app's for both families (see `api/client.rs`).
+//!
+//! Audible licenses its xHE-AAC and spatial renditions to Android registrations only.
+//! When the app's audio quality setting asks for either, a new sign-in therefore defaults
+//! to Android and an iPhone account is asked to sign in again
+//! ([`AudibleRegistration::quality_family`], [`RegistrationStatus::needs_android`]).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -184,6 +189,8 @@ fn android_retired() -> AndroidProfile {
 /// Which profiles new sign-ins use, and which existing registrations to replace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AudibleRegistration {
+    /// The family a new sign-in preselects, unless the audio quality setting needs the
+    /// other one ([`Self::options`]).
     pub default_family: RegistrationFamily,
     pub iphone: IphoneProfile,
     pub android: AndroidProfile,
@@ -214,14 +221,28 @@ impl AudibleRegistration {
         Ok(profile)
     }
 
-    pub fn options(&self) -> RegistrationOptions {
+    /// The families a new sign-in can choose, with the one to preselect: the default,
+    /// or Android when the app's audio quality setting asks for a Widevine rendition,
+    /// which Audible licenses to Android registrations only.
+    pub fn options(&self, audible_quality: &str) -> RegistrationOptions {
         RegistrationOptions {
-            default_family: self.default_family,
+            default_family: self.quality_family(audible_quality).unwrap_or(self.default_family),
             available: [RegistrationFamily::Iphone, RegistrationFamily::Android]
                 .into_iter()
                 .filter(|family| !self.is_retired(&self.profile(*family)))
                 .collect(),
         }
+    }
+
+    /// The family the audio quality setting `audible_quality` downloads through, when it
+    /// is a Widevine rendition Audible serves to Android registrations only and this
+    /// build has an Android profile to sign in with. `None` for Standard, or when Android
+    /// is retired: the rendition is then not worth a sign-in, and downloads fall back to
+    /// the standard licence.
+    pub fn quality_family(&self, audible_quality: &str) -> Option<RegistrationFamily> {
+        let android = self.profile(RegistrationFamily::Android);
+        (needs_android_quality(audible_quality) && !self.is_retired(&android))
+            .then_some(RegistrationFamily::Android)
     }
 
     fn profile(&self, family: RegistrationFamily) -> RegistrationProfile {
@@ -266,6 +287,21 @@ impl AudibleRegistration {
             return Err(format!("the default profile `{}` is in sign_in_again", default.id()));
         }
         Ok(parsed)
+    }
+}
+
+/// Whether the audio quality setting names a Widevine rendition (xHE-AAC or Spatial).
+/// In a build without Widevine — the Play Store build, see the `widevine` cargo
+/// feature — no setting does: there is nothing to switch the registration for.
+fn needs_android_quality(audible_quality: &str) -> bool {
+    #[cfg(feature = "widevine")]
+    {
+        crate::api::widevine::WidevineRendition::parse(audible_quality).is_some()
+    }
+    #[cfg(not(feature = "widevine"))]
+    {
+        let _ = audible_quality;
+        false
     }
 }
 
@@ -484,15 +520,28 @@ pub struct RegistrationStatus {
     pub profile_id: Option<String>,
     /// Audible refuses this profile: the account should sign in again.
     pub sign_in_again: bool,
+    /// The audio quality setting asks for a Widevine rendition this iPhone registration
+    /// cannot download: the account should sign in again as Android.
+    pub needs_android: bool,
     pub family: Option<RegistrationFamily>,
 }
 
-/// The oldest identities don't parse as [`Identity`].
-pub fn registration_status(identity: &Value) -> RegistrationStatus {
-    status_with(&crate::client_profiles::current().audible_registration, identity)
+/// What the app shows about the account with this stored `identity`, judged for the app's
+/// audio quality setting `audible_quality` (`standard`, `xhe` or `spatial`). Takes the
+/// JSON because the oldest identities don't parse as [`Identity`].
+pub fn registration_status(identity: &Value, audible_quality: &str) -> RegistrationStatus {
+    status_with(
+        &crate::client_profiles::current().audible_registration,
+        identity,
+        audible_quality,
+    )
 }
 
-fn status_with(current: &AudibleRegistration, identity: &Value) -> RegistrationStatus {
+fn status_with(
+    current: &AudibleRegistration,
+    identity: &Value,
+    audible_quality: &str,
+) -> RegistrationStatus {
     let text = |key: &str| identity[key].as_str().unwrap_or_default();
     let (device_type, serial) = (text("device_type"), text("device_serial_number"));
     // The oldest accounts kept only a token. The app registered as Android then.
@@ -503,8 +552,10 @@ fn status_with(current: &AudibleRegistration, identity: &Value) -> RegistrationS
     } else {
         registered_profile(device_type, serial, identity.get("registration"))
     };
+    let iphone = RegistrationFamily::from_device_type(device_type) == Some(RegistrationFamily::Iphone);
     RegistrationStatus {
         sign_in_again: profile.as_ref().is_some_and(|p| current.is_retired(p)),
+        needs_android: iphone && current.quality_family(audible_quality).is_some(),
         family: profile.as_ref().map(RegistrationProfile::family),
         profile_id: profile.map(|p| p.id().to_string()),
     }
@@ -601,11 +652,11 @@ mod tests {
     fn explicit_choice_overrides_either_default_but_cannot_use_a_retired_profile() {
         use RegistrationFamily::{Android, Iphone};
         let compiled = AudibleRegistration::compiled();
-        assert_eq!(compiled.options().default_family, Iphone);
+        assert_eq!(compiled.options("").default_family, Iphone);
         let published = AudibleRegistration::parse(&newer()).unwrap();
-        assert_eq!(published.options().default_family, Android);
+        assert_eq!(published.options("").default_family, Android);
         for config in [compiled, published] {
-            assert_eq!(config.options().available, [Iphone, Android]);
+            assert_eq!(config.options("").available, [Iphone, Android]);
             for family in [Iphone, Android] {
                 assert_eq!(config.for_new_sign_in(family).unwrap().family(), family);
             }
@@ -613,8 +664,69 @@ mod tests {
         let blocked = AudibleRegistration::parse(&json!({
             "format": 1, "default_family": "iphone", "sign_in_again": ["android-26.34.07"]
         })).unwrap();
-        assert_eq!(blocked.options().available, [Iphone]);
+        assert_eq!(blocked.options("").available, [Iphone]);
         assert!(blocked.for_new_sign_in(Android).is_err());
+    }
+
+    #[cfg(feature = "widevine")]
+    #[test]
+    fn a_rendition_quality_makes_new_sign_ins_default_to_android_unless_it_is_retired() {
+        use RegistrationFamily::{Android, Iphone};
+        let compiled = AudibleRegistration::compiled();
+        for quality in ["xhe", "xhe-aac", "spatial"] {
+            assert_eq!(compiled.quality_family(quality), Some(Android), "{quality}");
+            let options = compiled.options(quality);
+            assert_eq!(options.default_family, Android, "{quality}");
+            assert_eq!(options.available, [Iphone, Android], "the choice stays the user's");
+        }
+        for quality in ["", "standard", "nonsense"] {
+            assert_eq!(compiled.quality_family(quality), None, "{quality}");
+            assert_eq!(compiled.options(quality).default_family, Iphone, "{quality}");
+        }
+
+        // With Android refused by Audible, the rendition is no reason to sign in again.
+        let blocked = AudibleRegistration::parse(&json!({
+            "format": 1, "default_family": "iphone", "sign_in_again": ["android-26.34.07"]
+        })).unwrap();
+        assert_eq!(blocked.quality_family("xhe"), None);
+        assert_eq!(blocked.options("xhe").default_family, Iphone);
+    }
+
+    #[cfg(feature = "widevine")]
+    #[test]
+    fn only_an_iphone_account_needs_android_for_a_rendition_quality() {
+        let current = AudibleRegistration::compiled();
+        let iphone = identity(IPHONE, &"a".repeat(40));
+        let android = identity(ANDROID, &"a".repeat(20));
+        for (account, quality, needs) in [
+            (&iphone, "standard", false),
+            (&iphone, "xhe", true),
+            (&iphone, "spatial", true),
+            (&android, "xhe", false),
+            (&identity("DEMO", &"0".repeat(32)), "xhe", false),
+            (&identity("", &"a".repeat(40)), "xhe", false),
+        ] {
+            let status = status_with(&current, account, quality);
+            assert_eq!(status.needs_android, needs, "{quality} {}", account["device_type"]);
+            assert!(!status.sign_in_again);
+        }
+
+        let blocked = AudibleRegistration::parse(&json!({
+            "format": 1, "default_family": "iphone", "sign_in_again": ["android-26.34.07"]
+        })).unwrap();
+        assert!(!status_with(&blocked, &iphone, "xhe").needs_android);
+    }
+
+    #[cfg(not(feature = "widevine"))]
+    #[test]
+    fn without_the_feature_no_quality_needs_android() {
+        let current = AudibleRegistration::compiled();
+        let iphone = identity(IPHONE, &"a".repeat(40));
+        for quality in ["", "standard", "xhe", "spatial"] {
+            assert_eq!(current.quality_family(quality), None, "{quality}");
+            assert_eq!(current.options(quality).default_family, RegistrationFamily::Iphone);
+            assert!(!status_with(&current, &iphone, quality).needs_android);
+        }
     }
 
     #[test]
@@ -682,7 +794,7 @@ mod tests {
             (json!(null), None, false),
         ];
         for (account, id, sign_in_again) in cases {
-            let status = status_with(&current, &account);
+            let status = status_with(&current, &account, "");
             assert_eq!(status.profile_id.as_deref(), id, "{account}");
             assert_eq!(status.sign_in_again, sign_in_again, "{account}");
         }
@@ -699,10 +811,10 @@ mod tests {
         ] {
             section["sign_in_again"] = json!([retired]);
             let updated = AudibleRegistration::parse(&section).unwrap();
-            let status = status_with(&updated, affected);
+            let status = status_with(&updated, affected, "");
             assert_eq!(status.profile_id.as_deref(), Some(retired));
             assert!(status.sign_in_again);
-            assert!(!status_with(&updated, unaffected).sign_in_again);
+            assert!(!status_with(&updated, unaffected, "").sign_in_again);
         }
     }
 
@@ -710,14 +822,15 @@ mod tests {
     fn a_stored_profile_decides_over_the_serial_format() {
         let parsed = AudibleRegistration::parse(&newer()).unwrap();
         let mut account = identity(IPHONE, &"a".repeat(40));
-        assert!(status_with(&parsed, &account).sign_in_again, "iphone-4.60 is retired here");
+        assert!(status_with(&parsed, &account, "").sign_in_again, "iphone-4.60 is retired here");
 
         account["registration"] = json!(parsed.profile(RegistrationFamily::Iphone));
         assert_eq!(
-            status_with(&parsed, &account),
+            status_with(&parsed, &account, ""),
             RegistrationStatus {
                 profile_id: Some("iphone-5.0".into()),
                 sign_in_again: false,
+                needs_android: false,
                 family: Some(RegistrationFamily::Iphone)
             }
         );
@@ -729,7 +842,7 @@ mod tests {
             json!(parsed.profile(RegistrationFamily::Android)),
         ] {
             account["registration"] = stored;
-            let status = status_with(&parsed, &account);
+            let status = status_with(&parsed, &account, "");
             assert_eq!((status.profile_id, status.sign_in_again), (None, false));
         }
     }

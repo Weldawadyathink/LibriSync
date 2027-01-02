@@ -164,10 +164,13 @@ where
 // ============================================================================
 
 /// Device choices for the sign-in picker. Free the result with `rust_free_string()`.
+/// iOS downloads the standard licence only, so no quality preselects a device here.
 #[no_mangle]
 pub extern "C" fn rust_audible_registration_options() -> *mut c_char {
     string_to_c_str(catch_panic(|| {
-        Ok(success_response(crate::client_profiles::current().audible_registration.options()))
+        Ok(success_response(
+            crate::client_profiles::current().audible_registration.options(""),
+        ))
     }))
 }
 

@@ -39,6 +39,15 @@ export function isLegacyAudibleRegistration(account: Account): boolean {
   return registrationStatus(account)?.sign_in_again ?? false;
 }
 
+/**
+ * The audio quality setting asks for xHE-AAC or Spatial, which Audible serves to
+ * Android registrations only, and this account is registered as an iPhone. Until it
+ * signs in again as Android, its books download in Standard quality.
+ */
+export function needsAndroidRegistration(account: Account): boolean {
+  return registrationStatus(account)?.needs_android ?? false;
+}
+
 /** The refused registration profiles among these accounts, by id. */
 export function legacyAudibleProfiles(accounts: Account[]): string[] {
   const ids = accounts

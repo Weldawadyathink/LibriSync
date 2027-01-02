@@ -431,7 +431,7 @@ mod tests {
         });
         let body = file.to_string();
         let expected = expected_published_profiles(&body).unwrap();
-        let options = expected.audible_registration.options();
+        let options = expected.audible_registration.options("");
         assert_eq!(options.default_family, RegistrationFamily::Android);
         assert_eq!(options.available, [RegistrationFamily::Android]);
         assert_eq!(parse(&body).unwrap(), expected);

@@ -365,21 +365,47 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeGenera
         .into_raw()
 }
 
-/// Available device choices and the default for new sign-ins.
+/// Available device choices and the one to preselect for new sign-ins.
+///
+/// # Arguments (JSON string)
+/// ```json
+/// { "audible_quality": "standard" }
+/// ```
+/// The audio quality setting decides the default: a Widevine rendition (xHE-AAC,
+/// Spatial) is licensed to Android registrations only, so it preselects Android.
 #[no_mangle]
 pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeAudibleRegistrationOptions(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
+    params_json: JString,
 ) -> jstring {
+    #[derive(Deserialize)]
+    struct Params {
+        #[serde(default)]
+        audible_quality: String,
+    }
+
+    let params = jstring_to_string(&mut env, params_json);
     let response = catch_panic(|| {
-        success_response(crate::client_profiles::current().audible_registration.options())
+        result_to_json(params.and_then(|json| {
+            let params: Params = serde_json::from_str(&json)?;
+            Ok(crate::client_profiles::current()
+                .audible_registration
+                .options(&params.audible_quality))
+        }))
     });
     env.new_string(response)
         .expect("Failed to create Java string")
         .into_raw()
 }
 
-/// Identify the stored profile from the account's registration metadata.
+/// Identify the stored profile from the account's registration metadata, and say whether
+/// it should sign in again (`registration_profiles::RegistrationStatus`).
+///
+/// # Arguments (JSON string)
+/// ```json
+/// { "identity": { ...the account's stored identity... }, "audible_quality": "standard" }
+/// ```
 #[no_mangle]
 pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeAudibleRegistrationStatus(
     mut env: JNIEnv,
@@ -389,8 +415,18 @@ pub extern "C" fn Java_expo_modules_rustbridge_ExpoRustBridgeModule_nativeAudibl
     let params = jstring_to_string(&mut env, params_json);
     let response = catch_panic(move || {
         result_to_json(params.and_then(|json| {
-            let identity = serde_json::from_str(&json)?;
-            Ok(crate::api::registration_profiles::registration_status(&identity))
+            #[derive(Deserialize)]
+            struct Params {
+                identity: serde_json::Value,
+                #[serde(default)]
+                audible_quality: String,
+            }
+
+            let params: Params = serde_json::from_str(&json)?;
+            Ok(crate::api::registration_profiles::registration_status(
+                &params.identity,
+                &params.audible_quality,
+            ))
         }))
     });
     env.new_string(response)

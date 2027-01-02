@@ -72,13 +72,19 @@ class ExpoRustBridgeModule : Module() {
       parseJsonResponse(nativeGenerateOAuthUrl(params.toString()))
     }
 
+    /** The device choices for a new sign-in; the audio quality setting decides the default. */
     Function("getAudibleRegistrationOptions") {
-      parseJsonResponse(nativeAudibleRegistrationOptions())
+      val params = JSONObject().apply { put("audible_quality", audibleQualityInEffect()) }
+      parseJsonResponse(nativeAudibleRegistrationOptions(params.toString()))
     }
 
     /** What an account with this stored identity is registered as, and whether to sign in again. */
     Function("getAudibleRegistrationStatus") { identityJson: String ->
-      parseJsonResponse(nativeAudibleRegistrationStatus(identityJson))
+      val params = JSONObject().apply {
+        put("identity", JSONObject(identityJson))
+        put("audible_quality", audibleQualityInEffect())
+      }
+      parseJsonResponse(nativeAudibleRegistrationStatus(params.toString()))
     }
 
     /**
@@ -3214,6 +3220,16 @@ class ExpoRustBridgeModule : Module() {
     put("os_version_number", android.os.Build.VERSION.SDK_INT.toString())
   }
 
+  /**
+   * The audio quality in effect for the registration advice: the stored setting, or
+   * `standard` when the download engine would use the standard licence anyway (a build or
+   * phone without Widevine, MP3 output), so no account is asked to sign in as Android for
+   * a rendition that would not be downloaded. The extension owns the decision; a standard
+   * build has none.
+   */
+  private fun audibleQualityInEffect(): String =
+    buildExtension?.audibleQualityInEffect(appContext.reactContext) ?: "standard"
+
   /** `app_settings/import_plus_titles`: off only when stored as false; unset is on. */
   private fun importPlusTitlesSetting(prefs: android.content.SharedPreferences): Boolean =
     AppSettingValues.importPlusTitles(prefs.all[AppSettingValues.IMPORT_PLUS_TITLES])
@@ -3240,7 +3256,7 @@ class ExpoRustBridgeModule : Module() {
 
     // Made static so DownloadService can access them
     @JvmStatic external fun nativeGenerateOAuthUrl(paramsJson: String): String
-    @JvmStatic external fun nativeAudibleRegistrationOptions(): String
+    @JvmStatic external fun nativeAudibleRegistrationOptions(paramsJson: String): String
     @JvmStatic external fun nativeAudibleRegistrationStatus(paramsJson: String): String
     @JvmStatic external fun nativeSignInCookies(paramsJson: String): String
     @JvmStatic external fun nativeParseOAuthCallback(paramsJson: String): String

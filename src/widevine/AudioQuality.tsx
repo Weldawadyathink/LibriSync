@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Text, TouchableOpacity, View } from 'react-native';
-import { ExpoRustBridge } from '../../modules/expo-rust-bridge';
+import { ExpoRustBridge, getAllAccounts } from '../../modules/expo-rust-bridge';
 import { useStyles } from '../hooks/useStyles';
 import type { Theme } from '../hooks/useStyles';
+import { formatAudibleAccountName, needsAndroidRegistration } from '../services/providers/audible';
+import { getDatabasePath } from '../utils/appPaths';
 import { getAudibleQuality, getWidevineCapabilities, setAudibleQuality } from './native';
 import type { AudioQualityProps, AudibleQuality } from './types';
 
@@ -74,6 +76,36 @@ export default function AudioQuality({ onOpenAccounts }: AudioQualityProps) {
       console.error('[AudioQuality] Failed to save Audible audio quality:', error);
       Alert.alert('Error', error?.message || 'Failed to update Audible audio quality');
       return;
+    }
+    if (value !== 'standard' && capable !== false) await offerAndroidSignIn(value);
+  };
+
+  /**
+   * Audible serves xHE-AAC and Spatial to Android registrations only. An iPhone account
+   * has to sign in again, as Android, before its books come in the chosen quality.
+   */
+  const offerAndroidSignIn = async (value: AudibleQuality) => {
+    try {
+      const accounts = (await getAllAccounts(getDatabasePath(), 'audible'))
+        .filter(needsAndroidRegistration);
+      if (accounts.length === 0) return;
+      const names = accounts.map(formatAudibleAccountName).join(', ');
+      // The picker's labels carry a parenthetical that does not read in a sentence.
+      const rendition = value === 'xhe' ? 'xHE-AAC' : 'Spatial audio';
+      Alert.alert(
+        'Sign In Again as Android',
+        `Audible offers ${rendition} only to accounts registered as an `
+          + `Android phone, and this is registered as an iPhone: ${names}.\n\n`
+          + 'In Accounts, select it and tap Sign In Again with the same Amazon login. It is '
+          + 'then registered as Android, and your library and downloads are kept. Until then '
+          + 'its books download in Standard quality.',
+        [
+          { text: 'Not Now', style: 'cancel' },
+          { text: 'Open Accounts', onPress: onOpenAccounts },
+        ],
+      );
+    } catch (error) {
+      console.warn('[AudioQuality] Could not check the Audible registrations:', error);
     }
   };
 

@@ -185,7 +185,11 @@ const AUDIBLE: ProviderEntry = {
       const status = registrationStatus(account);
       return {
         regionCode: getLocaleCode(account) || undefined,
-        initialFamily: status?.sign_in_again ? undefined : status?.family ?? undefined,
+        // The quality setting's device first; a refused registration gets the default;
+        // otherwise the account keeps the device it already is.
+        initialFamily: status?.needs_android
+          ? 'android'
+          : status?.sign_in_again ? undefined : status?.family ?? undefined,
       };
     },
     merge: mergeAudibleSignInAgain,

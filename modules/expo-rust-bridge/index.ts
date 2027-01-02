@@ -141,6 +141,9 @@ export interface AudibleRegistrationStatus {
   profile_id: string | null;
   /** Audible refuses this registration: the account should sign in again. */
   sign_in_again: boolean;
+  /** The audio quality setting asks for a Widevine rendition (xHE-AAC or Spatial), which
+   *  Audible licenses to Android registrations only, and this is an iPhone one. */
+  needs_android: boolean;
   family: AudibleFamily | null;
 }
 

@@ -17,8 +17,9 @@ export default function SignInOption({ options, family, onChange, disabled }: Si
   // Open from the start when it is already on, so it isn't kept unseen.
   const [open, setOpen] = useState(enabled);
 
-  // Nothing to offer if Android is the default anyway.
-  if (options?.default_family !== 'iphone' || !options.available.includes('android')) return null;
+  // Nothing to offer when Android isn't available. The quality setting can make Android
+  // the default; the box then shows ticked, so the choice stays visible and reversible.
+  if (!options?.available.includes('android')) return null;
 
   return (
     <View style={styles.advanced}>
@@ -48,8 +49,8 @@ export default function SignInOption({ options, family, onChange, disabled }: Si
           <View style={styles.checkboxText}>
             <Text style={styles.checkboxLabel}>Enable Widevine Support (Experimental)</Text>
             <Text style={styles.caption}>
-              Prepares this account for xHE-AAC and Dolby Atmos downloads, which are
-              coming in a later version.
+              Signs this account in as Android, which Audible gives its xHE-AAC and
+              Dolby Atmos downloads to. Choose them in Settings → Audible Audio Quality.
             </Text>
           </View>
         </TouchableOpacity>

@@ -157,6 +157,7 @@ export default function AudibleAccountDetails({ account, onAccountUpdated, onSig
 
   const registration = registrationStatus(account);
   const legacyRegistration = registration?.sign_in_again;
+  const needsAndroid = registration?.needs_android ?? false;
   const hasExtraMarketplaces = getAdditionalMarketplaces(account).length > 0;
 
   const statusColor = connectionStatus === 'connected'
@@ -233,7 +234,9 @@ export default function AudibleAccountDetails({ account, onAccountUpdated, onSig
           <Text style={styles.caption}>
             {legacyRegistration
               ? 'This account uses an old registration that Audible refuses downloads to. '
-              : 'Replace this account\'s registration if Audible stops accepting it. '}
+              : widevine && needsAndroid
+                ? `${widevine.needsAndroidNote} `
+                : 'Replace this account\'s registration if Audible stops accepting it. '}
             {hasExtraMarketplaces
               ? 'Use the same Amazon login to keep your library, downloads and the '
                 + 'other marketplaces this account reads. Signing out and back in '
@@ -245,7 +248,7 @@ export default function AudibleAccountDetails({ account, onAccountUpdated, onSig
           <Button
             title="Sign In Again"
             onPress={onSignInAgain}
-            variant={legacyRegistration ? 'filled' : 'outlined'}
+            variant={legacyRegistration || (widevine !== null && needsAndroid) ? 'filled' : 'outlined'}
             state="primary"
             style={styles.cardButton}
           />
