@@ -49,7 +49,7 @@ class ExpoRustBridgeModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExpoRustBridge")
 
-    buildExtension?.define(this)
+    buildExtension?.define(this, appContext)
 
     // ============================================================================
     // AUTHENTICATION FUNCTIONS
@@ -814,6 +814,7 @@ class ExpoRustBridgeModule : Module() {
             if (extrasObj.has("origin_asin")) put("origin_asin", extrasObj.getString("origin_asin"))
             if (extrasObj.has("include_podcasts")) put("include_podcasts", extrasObj.getBoolean("include_podcasts"))
             if (extrasObj.has("podcasts_only")) put("podcasts_only", extrasObj.getBoolean("podcasts_only"))
+            if (extrasObj.has("spatial_only")) put("spatial_only", extrasObj.getBoolean("spatial_only"))
             // Multi-select filters (JSON arrays of strings)
             if (extrasObj.has("series_names")) put("series_names", extrasObj.getJSONArray("series_names"))
             if (extrasObj.has("categories")) put("categories", extrasObj.getJSONArray("categories"))
@@ -825,6 +826,18 @@ class ExpoRustBridgeModule : Module() {
         }
       }
       parseJsonResponse(nativeGetBooksWithFilters(params.toString()))
+    }
+
+    // Read the synced metadata on a worker. Only an explicit catalogue check uses the network.
+    AsyncFunction("getBookAudioVersions") Coroutine { dbPath: String, asin: String, checkCatalog: Boolean ->
+      withContext(Dispatchers.IO) {
+        val params = JSONObject().apply {
+          put("db_path", dbPath)
+          put("asin", asin)
+          put("check_catalog", checkCatalog)
+        }
+        parseJsonResponse(nativeGetBookAudioVersions(params.toString()))
+      }
     }
 
     /**
@@ -3257,6 +3270,7 @@ class ExpoRustBridgeModule : Module() {
     @JvmStatic external fun nativeSyncPodcastEpisodes(paramsJson: String): String
     @JvmStatic external fun nativeGetBooks(paramsJson: String): String
     @JvmStatic external fun nativeGetBookByAsin(paramsJson: String): String
+    @JvmStatic external fun nativeGetBookAudioVersions(paramsJson: String): String
     @JvmStatic external fun nativeSearchBooks(paramsJson: String): String
     @JvmStatic external fun nativeGetBooksWithFilters(paramsJson: String): String
     @JvmStatic external fun nativeGetAllSeries(paramsJson: String): String

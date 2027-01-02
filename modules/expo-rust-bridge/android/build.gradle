@@ -104,4 +104,6 @@ dependencies {
 
   // Unit tests for pure-JVM helpers (run with: ./gradlew :expo-rust-bridge:testDebugUnitTest)
   testImplementation 'junit:junit:4.13.2'
+  // android.jar's org.json is a stub that throws "not mocked"; the tests build JSON.
+  testImplementation 'org.json:json:20240303'
 }

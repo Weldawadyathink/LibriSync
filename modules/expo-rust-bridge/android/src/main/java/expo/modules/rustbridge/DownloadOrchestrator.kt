@@ -31,8 +31,8 @@ import expo.modules.rustbridge.reconcile.UserClearedBooks
  * - Provides progress callbacks to UI
  */
 class DownloadOrchestrator(
-    private val context: Context,
-    private val dbPath: String
+    internal val context: Context,
+    internal val dbPath: String
 ) {
     companion object {
         private const val TAG = "DownloadOrchestrator"
@@ -43,6 +43,19 @@ class DownloadOrchestrator(
         // "mp3" = one MP3 per chapter/part. Stored by the Settings screen.
         private const val FORMAT_M4B = "m4b"
         private const val FORMAT_MP3 = "mp3"
+
+        /**
+         * The user's output format, shared by every provider: one file per book, or one
+         * MP3 per chapter/part. `parts` is the pre-0.0.28 Libro.fm-only value for MP3.
+         * A rendition delivered as one stream needs the single file: it cannot be split.
+         */
+        fun singleFileOutput(context: Context): Boolean {
+            val settings = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            val stored = settings.getString("download_format", null)
+                ?: settings.getString("librofm_format", null)
+                ?: FORMAT_M4B
+            return !(stored == FORMAT_MP3 || stored == "parts")
+        }
         // Audible refuses licences for a while once it decides an account is asking too
         // often ("CustomerThrottled"). Retrying into that refusal is what prolongs it, so
         // record the refusal and stop asking until this much time has passed.
@@ -51,7 +64,7 @@ class DownloadOrchestrator(
         private const val STORAGE_HEADROOM_BYTES = StoragePreflight.HEADROOM
         // Smaller than any real audiobook file or archive: a download this small is empty,
         // cut off almost at once, or an error page saved in the book's place.
-        private const val MIN_DOWNLOAD_BYTES = 64 * 1024L
+        internal const val MIN_DOWNLOAD_BYTES = 64 * 1024L
 
         // Per-title licence refusals (see LicenceBackoff), keyed by account and ASIN, and the
         // epoch-ms stamps of auto-download's licence requests (DailyDownloadCap).
@@ -223,7 +236,7 @@ class DownloadOrchestrator(
     // Active download monitoring jobs
     private val monitoringJobs = mutableMapOf<String, Job>()
     // Cancellation of an in-flight conversion (decrypt / validate / copy), keyed by ASIN.
-    private val cancelledConversions = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    internal val cancelledConversions = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     // Running FFmpeg session id per ASIN, so a specific decrypt can be cancelled without
     // FFmpegKit.cancel() (which would kill every parallel conversion).
     private val activeFfmpegSessions = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -233,9 +246,9 @@ class DownloadOrchestrator(
     private val planChapters = java.util.concurrent.ConcurrentHashMap<String, List<PlanChapter>>()
 
     // Callbacks
-    private var progressCallback: ((String, String, Double, Long, Long, Long) -> Unit)? = null // (asin, stage, percentage, bytesDownloaded, totalBytes, etaSeconds)
+    internal var progressCallback: ((String, String, Double, Long, Long, Long) -> Unit)? = null // (asin, stage, percentage, bytesDownloaded, totalBytes, etaSeconds)
     private var completionCallback: ((String, String, String) -> Unit)? = null // (asin, title, outputPath)
-    private var errorCallback: ((String, String, String) -> Unit)? = null // (asin, title, error)
+    internal var errorCallback: ((String, String, String) -> Unit)? = null // (asin, title, error)
 
     init {
         setupNetworkMonitoring()
@@ -306,16 +319,21 @@ class DownloadOrchestrator(
         // without one, a floor: an average decrypted book's for a book to be decrypted, a
         // small one for a DRM-free book, which is written once.
         val decrypts = plan.parts.any { it is DownloadPart.AaxcPart || it is DownloadPart.AaxPart }
+        // A book the build's extension finishes is decrypted into one file, rebuilt into a
+        // clear one and only then muxed: three copies of it are in the cache at once (the
+        // decrypted samples are gone before the M4B is written).
+        val extension = plan.parts.any { it is DownloadPart.ExtensionPart }
         val knownSize = if (expectedTotalBytes > 0) expectedTotalBytes else plan.contentBytes
         val singleSize = if (plan.parts.size == 1) knownSize else 0L
         requireCacheSpace(
             expectedBytes = knownSize,
-            writtenTwice = plan.joinParts || decrypts,
+            writtenTwice = plan.joinParts || decrypts || extension,
             alreadyHave = if (singleSize > 0) singlePartCacheFile(asin, plan).length() else 0L,
             // Only a decrypted book is cut into MP3s beside both of its copies (a join
             // deletes its parts first; a plain file is copied as it is).
             mp3Split = decrypts && downloadFormat() == FORMAT_MP3,
-            unknownFloor = if (decrypts) StoragePreflight.MIN_FREE_BEFORE_REQUEST else StoragePreflight.MIN_FREE_UNKNOWN_SIZE,
+            unknownFloor = if (decrypts || extension) StoragePreflight.MIN_FREE_BEFORE_REQUEST else StoragePreflight.MIN_FREE_UNKNOWN_SIZE,
+            extraCopies = if (extension) 1 else 0,
         )
         // Downloading it again: no longer a book the user marked not downloaded.
         UserClearedBooks.remove(context, asin)
@@ -345,6 +363,7 @@ class DownloadOrchestrator(
             is DownloadPart.AaxcPart -> File(audiobooksDir, part.filename)
             is DownloadPart.AaxPart -> File(audiobooksDir, part.filename)
             is DownloadPart.PlainPart -> File(audiobooksDir, part.filename)
+            is DownloadPart.ExtensionPart -> File(audiobooksDir, part.filename)
             is DownloadPart.ZipPart -> File(audiobooksDir, "$asin.zip")
         }
     }
@@ -372,7 +391,7 @@ class DownloadOrchestrator(
      * Fail early, with a message the user can act on, if [dir]'s volume can't hold another
      * [bytes] (plus headroom).
      */
-    private fun requireFreeSpace(dir: File, bytes: Long) {
+    internal fun requireFreeSpace(dir: File, bytes: Long) {
         val needed = bytes + STORAGE_HEADROOM_BYTES
         val free = dir.usableSpace
         if (free < needed) {
@@ -395,8 +414,9 @@ class DownloadOrchestrator(
         alreadyHave: Long = 0L,
         mp3Split: Boolean = false,
         unknownFloor: Long = StoragePreflight.MIN_FREE_BEFORE_REQUEST,
+        extraCopies: Int = 0,
     ) {
-        val needed = StoragePreflight.requiredBytes(expectedBytes, writtenTwice, alreadyHave, mp3Split, unknownFloor)
+        val needed = StoragePreflight.requiredBytes(expectedBytes, writtenTwice, alreadyHave, mp3Split, unknownFloor, extraCopies)
         val free = context.cacheDir.usableSpace
         if (free < needed) {
             Log.w(TAG, "Not starting a download: ${formatMb(free)} free in the cache, ${formatMb(needed)} needed")
@@ -409,7 +429,7 @@ class DownloadOrchestrator(
     private fun formatMb(bytes: Long): String = StoragePreflight.formatMb(bytes)
 
     /** Which volume a failed write was on: the app's cache, or the download folder's. */
-    private enum class Volume { CACHE, TARGET }
+    internal enum class Volume { CACHE, TARGET }
 
     /**
      * Free bytes on the volume holding [outputDirectory], or null when it can't be told: a
@@ -506,7 +526,7 @@ class DownloadOrchestrator(
      * needs ([StoragePreflight.nothingFits]), since each would be refused in turn. Returns
      * the message reported.
      */
-    private fun reportFailure(asin: String, title: String, message: String, e: Exception? = null): String {
+    internal fun reportFailure(asin: String, title: String, message: String, e: Exception? = null): String {
         val full = when {
             e is InsufficientStorageException -> {
                 if (StoragePreflight.nothingFits(context.cacheDir.usableSpace)) {
@@ -573,7 +593,7 @@ class DownloadOrchestrator(
      * that filled up used to be reported with the internal cache's free space. An FFmpeg
      * failure, or an error naming a cache path, is the cache's whatever the step.
      */
-    private fun explainFailure(
+    internal fun explainFailure(
         e: Exception,
         fallback: String,
         failedOn: Volume = Volume.CACHE,
@@ -714,6 +734,15 @@ class DownloadOrchestrator(
                 aaxcKey = part.activationBytes
                 aaxcIv = ""
             }
+            is DownloadPart.ExtensionPart -> {
+                encryptedPath = File(audiobooksDir, part.filename).absolutePath
+                decryptedCachePath = File(audiobooksDir, "$asin.m4b").absolutePath
+                plainAudio = false
+                // The key slot holds what a retry needs to finish the cached file again,
+                // as the extension encodes it; the key itself never leaves the device.
+                aaxcKey = buildExtension?.encodePart(part).orEmpty()
+                aaxcIv = ""
+            }
             is DownloadPart.PlainPart -> if (joinedParts != null) {
                 encryptedPath = joinedParts[index]
                 // Not known yet: the join picks its container from the output format, which
@@ -790,6 +819,8 @@ class DownloadOrchestrator(
             }
         }
 
+        val extensionFacts = (part as? DownloadPart.ExtensionPart)?.facts
+
         // Decrypt with the keys stored for the bytes the task holds. For an adopted task
         // those came with its own licence, not this request's; a re-pointed task now holds
         // this request's.
@@ -855,6 +886,7 @@ class DownloadOrchestrator(
             joinedParts = joinedParts,
             partIndex = index,
             partCount = plan.parts.size,
+            extensionFacts = extensionFacts,
         )
 
         // Multi-part: once this part has landed, start the next. The wait runs in its own
@@ -1144,6 +1176,9 @@ class DownloadOrchestrator(
                 // saves the refresh) instead of sending an expired one.
                 put("dbPath", dbPath)
             }
+            // The build's extension may ask for its own licence fields (the rendition the
+            // audio quality setting chose, for one), when this build and phone can use it.
+            buildExtension?.applyLicenseRequest(context, licenseParams)
 
             // The daily cap counts licence requests, so it is checked and stamped here, as
             // the last thing before the request, and only for auto-download's.
@@ -1193,22 +1228,26 @@ class DownloadOrchestrator(
             // refused to license the download.
             val activationBytes = (licenseData["activation_bytes"] as? String).orEmpty()
             val isAax = fileType == "aax" && activationBytes.isNotEmpty()
-            if (!isPlainAudio && !isAax && (aaxcKey.isNullOrEmpty() || aaxcIv.isNullOrEmpty())) {
-                throw Exception("No AAXC key")
-            }
             if (isAax) {
                 Log.w(TAG, "Licence refused for $asin; using the legacy AAX download instead")
             }
             @Suppress("UNCHECKED_CAST")
             val requestHeaders = licenseData["request_headers"] as? Map<String, String>
                 ?: mapOf("User-Agent" to "Audible/671 CFNetwork/1240.0.4 Darwin/20.6.0")
+            val filename = "$asin.$fileExtension"
+            // A licence of a kind the build's extension finishes: it reads what it needs
+            // from the licence now and finishes the download once the file has landed.
+            val extensionPart = buildExtension?.readLicensePart(licenseData, downloadUrl, requestHeaders, filename)
+            if (!isPlainAudio && !isAax && extensionPart == null && (aaxcKey.isNullOrEmpty() || aaxcIv.isNullOrEmpty())) {
+                throw Exception("No AAXC key")
+            }
 
             Log.d(TAG, "License obtained. Type: $fileType, size: ${totalBytes / 1024 / 1024} MB")
 
             // Step 2: Build a single-part plan from the license and route through the
             // unified plan engine (AAXC -> decrypt; plain MP3 -> copy).
-            val filename = "$asin.$fileExtension"
             val part = when {
+                extensionPart != null -> extensionPart
                 isPlainAudio -> DownloadPart.PlainPart(downloadUrl, requestHeaders, filename)
                 isAax -> DownloadPart.AaxPart(downloadUrl, requestHeaders, activationBytes, filename)
                 else -> DownloadPart.AaxcPart(
@@ -1338,7 +1377,7 @@ class DownloadOrchestrator(
                                 "wav" -> "audio/wav"
                                 else -> "audio/*"
                             }
-                            val outputFile = safDir.createFile(mimeType, entryName)
+                            val outputFile = createAudioFileNamed(safDir, mimeType, entryName)
                                 ?: throw Exception("Failed to create file: $entryName")
                             context.contentResolver.openOutputStream(outputFile.uri)?.use { out ->
                                 zis.copyTo(out)
@@ -1533,17 +1572,8 @@ class DownloadOrchestrator(
         }
     }
 
-    /**
-     * The user's output format, shared by every provider: one file per book, or one
-     * MP3 per chapter/part. `parts` is the pre-0.0.28 Libro.fm-only value for MP3.
-     */
-    private fun downloadFormat(): String {
-        val settings = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-        val stored = settings.getString("download_format", null)
-            ?: settings.getString("librofm_format", null)
-            ?: FORMAT_M4B
-        return if (stored == FORMAT_MP3 || stored == "parts") FORMAT_MP3 else FORMAT_M4B
-    }
+    private fun downloadFormat(): String =
+        if (singleFileOutput(context)) FORMAT_M4B else FORMAT_MP3
 
     /**
      * Copy a single audio file into the target directory.
@@ -1570,7 +1600,7 @@ class DownloadOrchestrator(
 
         return if (safDir != null) {
             safDir.findFile(targetName)?.delete()
-            val outputFile = safDir.createFile(mimeType, targetName)
+            val outputFile = createAudioFileNamed(safDir, mimeType, targetName)
                 ?: throw Exception("Failed to create file: $targetName")
             context.contentResolver.openOutputStream(outputFile.uri)?.use { out ->
                 sourceFile.inputStream().use { inp -> copyStreamWithProgress(inp, out, totalBytes, { asin in cancelledConversions }, onCopyProgress) }
@@ -1604,6 +1634,8 @@ class DownloadOrchestrator(
         joinedParts: List<String>? = null,
         partIndex: Int = 0,
         partCount: Int = 1,
+        // Set for an extension part: what the extension needs to finish its cached file.
+        extensionFacts: Map<String, Any?>? = null,
     ) {
         // Cancel any existing monitoring for this ASIN
         monitoringJobs[asin]?.cancel()
@@ -1696,6 +1728,13 @@ class DownloadOrchestrator(
                                         }
                                     } else if (plainAudio) {
                                         triggerPlainAudioCopy(asin, title, encryptedPath, outputDirectory, taskId, isFinalPart)
+                                    } else if (extensionFacts != null) {
+                                        val extension = buildExtension
+                                            ?: throw Exception("This build can't finish this download; download the book again")
+                                        extension.finishDownload(
+                                            this@DownloadOrchestrator, asin, title, encryptedPath,
+                                            decryptedCachePath, outputDirectory, extensionFacts, taskId,
+                                        )
                                     } else {
                                         triggerConversion(
                                             asin, title, encryptedPath, decryptedCachePath,
@@ -1924,10 +1963,11 @@ class DownloadOrchestrator(
         return ((parsed["data"] as? Map<*, *>)?.get("total_bytes") as? Number)?.toLong() ?: 0L
     }
 
+
     /**
      * Trigger conversion after download completes
      */
-    private suspend fun triggerConversion(
+    internal suspend fun triggerConversion(
         asin: String,
         title: String,
         encryptedPath: String,
@@ -1943,6 +1983,20 @@ class DownloadOrchestrator(
         joinInputs: List<String>? = null,
         // The default is what a decrypted book is: a copied M4B, cut if the setting says so.
         joinOutput: JoinOutput = JoinOutput.COPY_TO_M4B,
+
+        // The input is already clear audio in an MP4 container (a Widevine book's rebuilt
+        // file): nothing to decrypt, only to mux, tag and copy.
+        clearInput: Boolean = false,
+        // Use the `mp4` muxer rather than the one the output's `.m4b` name selects
+        // (ipod), which has no tag for E-AC-3 and refuses the stream.
+        forceMp4Muxer: Boolean = false,
+        // Validate the finished file by decoding all of it. Off for a codec FFmpeg here
+        // has no decoder for (xHE-AAC): the file is then held to its announced length and
+        // every audio packet is demuxed.
+        decodeValidation: Boolean = true,
+        // The length the licence announced for the audio, to hold a file that cannot be
+        // decoded to.
+        expectedDurationSec: Double? = null,
     ) = withContext(Dispatchers.IO) {
         // Resolve task ID outside try so it's available in catch
         val resolvedTaskId = taskId ?: findTaskIdForAsin(asin)
@@ -2039,7 +2093,10 @@ class DownloadOrchestrator(
             // normalised; none at all when neither has one (upstream 178b7ee1). A joined book
             // starts with empty tags (-map_metadata below), so only the catalogue's applies.
             val copyright = CopyrightTag.choose(
-                source = if (joinInputs == null) sourceTag(encryptedPath, "copyright") else null,
+                // A Widevine clear file has already been rebuilt; probing its tags with
+                // FFprobe is what crashes FFmpegKit's JNI table on xHE-AAC. The catalogue's
+                // copyright line is used instead.
+                source = if (joinInputs == null && !clearInput) sourceTag(encryptedPath, "copyright") else null,
                 book = metadata?.get("copyright"),
             )
 
@@ -2062,6 +2119,9 @@ class DownloadOrchestrator(
                         add("-i")
                         add(it.absolutePath)
                     }
+                } else if (clearInput) {
+                    add("-i")
+                    add(encryptedPath)
                 } else {
                     // Legacy AAX carries per-account activation bytes and no IV; AAXC carries
                     // a per-book key/iv pair. An empty IV is what tells them apart.
@@ -2192,6 +2252,10 @@ class DownloadOrchestrator(
 
                 // Copied as it is, except MP3 tracks going into an M4B
                 addAll(joinOutput.audioArgs(aacKbps))
+                if (forceMp4Muxer) {
+                    add("-f")
+                    add("mp4")
+                }
                 add(decryptedCachePath)
             }.joinToString(" ")
 
@@ -2203,6 +2267,11 @@ class DownloadOrchestrator(
                 encodeDurationMs / 1000.0
             } else if (joinInputs != null) {
                 (planChapters[asin]?.maxOfOrNull { it.endMs } ?: 0L) / 1000.0
+            } else if (clearInput && expectedDurationSec != null && expectedDurationSec > 0) {
+                // The clear file's length is already known from its licence. Probing it with
+                // FFprobe here is what crashed a long-lived process on xHE-AAC; avoid the
+                // extra JNI session and use the announced length for progress.
+                expectedDurationSec
             } else {
                 com.arthenica.ffmpegkit.FFprobeKit
                     .getMediaInformation(encryptedPath)
@@ -2279,8 +2348,11 @@ class DownloadOrchestrator(
             val validationResult = validateAudioFile(
                 context,
                 decryptedCachePath,
-                isCancelled = { asin in cancelledConversions }
-            ) { pct, eta -> progressCallback?.invoke(asin, "validating", pct.toDouble(), 0, 0, eta.toLong()) }
+                isCancelled = { asin in cancelledConversions },
+                onProgress = { pct, eta -> progressCallback?.invoke(asin, "validating", pct.toDouble(), 0, 0, eta.toLong()) },
+                decode = decodeValidation,
+                expectedDurationSec = expectedDurationSec,
+            )
 
             if (!validationResult.isValid) {
                 Log.e(TAG, "Audio validation FAILED for $asin:")
@@ -2351,6 +2423,26 @@ class DownloadOrchestrator(
     }
 
     /**
+     * Create the audio file called [name] in [directory], whatever the storage provider
+     * would have called it. A provider that serves an rclone remote (RSAF) makes the
+     * extension match the MIME type's own, `audio/mp4` being `m4a`, which turns
+     * "Book.m4b" into "Book.m4b.m4a". The name is the file's, so the still-empty document
+     * is renamed back to it. A provider that refuses keeps its name, and the audio is
+     * written under that one. Null when the provider creates nothing, as this type or as
+     * a generic audio type.
+     */
+    private fun createAudioFileNamed(directory: DocumentFile, mimeType: String, name: String): DocumentFile? {
+        val created = directory.createFile(mimeType, name)
+            ?: directory.createFile("audio/*", name)
+            ?: return null
+        val createdName = created.name
+        if (createdName != null && createdName != name && !created.renameTo(name)) {
+            Log.w(TAG, "The folder's provider named the file \"$createdName\" instead of \"$name\" and would not rename it")
+        }
+        return created
+    }
+
+    /**
      * Copy decrypted file to user's chosen directory
      */
     private suspend fun copyToFinalDestination(
@@ -2412,8 +2504,7 @@ class DownloadOrchestrator(
             currentDir.findFile(targetFileName)?.delete()
 
             // Create new file
-            val outputFile = currentDir.createFile(mimeType, targetFileName)
-                ?: currentDir.createFile("audio/*", targetFileName)
+            val outputFile = createAudioFileNamed(currentDir, mimeType, targetFileName)
                 ?: throw Exception("Failed to create file in SAF directory")
 
             Log.d(TAG, "Copying to SAF: ${outputFile.uri}")
@@ -3373,12 +3464,13 @@ class DownloadOrchestrator(
             }
 
             // Check if the encrypted file still exists. The extension varies — AAXC
-            // downloads are ".aaxc", legacy AAX is ".aax" — so accept whichever is present
-            // (the previous hard-coded ".aax" meant AAXC retries always failed).
+            // downloads are ".aaxc", legacy AAX is ".aax", a Widevine delivery is ".mp4" —
+            // so accept whichever is present (the previous hard-coded ".aax" meant AAXC
+            // retries always failed).
             val cacheDir = context.cacheDir
             val audiobooksDir = File(cacheDir, "audiobooks")
             val decryptedCachePath = File(audiobooksDir, "$asin.m4b").absolutePath
-            val encryptedFile = listOf("aaxc", "aax", "aa")
+            val encryptedFile = listOf("aaxc", "aax", "aa", "mp4")
                 .map { File(audiobooksDir, "$asin.$it") }
                 .firstOrNull { it.exists() }
 
@@ -3416,11 +3508,20 @@ class DownloadOrchestrator(
 
             Log.d(TAG, "Retrying conversion for $asin (taskId=$taskId)")
 
-            // Trigger conversion
-            triggerConversion(
-                asin, title, encryptedPath, decryptedCachePath,
-                outputDirectory, aaxcKey, aaxcIv, taskId
-            )
+            // An extension part is licensed and decrypted again (its key never left the
+            // device); any other is decrypted with the keys it was stored with.
+            val extensionFacts = buildExtension?.decodePart(aaxcKey)
+            if (extensionFacts != null) {
+                buildExtension.finishDownload(
+                    this@DownloadOrchestrator, asin, title, encryptedPath, decryptedCachePath,
+                    outputDirectory, extensionFacts, taskId
+                )
+            } else {
+                triggerConversion(
+                    asin, title, encryptedPath, decryptedCachePath,
+                    outputDirectory, aaxcKey, aaxcIv, taskId
+                )
+            }
 
             true
         } catch (e: Exception) {
@@ -3432,7 +3533,7 @@ class DownloadOrchestrator(
     /**
      * Update task status in the database via JNI
      */
-    private fun updateTaskStatusInDb(taskId: String, status: String, outputPath: String? = null) {
+    internal fun updateTaskStatusInDb(taskId: String, status: String, outputPath: String? = null) {
         try {
             val params = JSONObject().apply {
                 put("db_path", dbPath)
@@ -3450,7 +3551,7 @@ class DownloadOrchestrator(
     /**
      * Update task status with error message in the database via JNI
      */
-    private fun updateTaskStatusWithError(taskId: String, status: String, error: String) {
+    internal fun updateTaskStatusWithError(taskId: String, status: String, error: String) {
         try {
             val params = JSONObject().apply {
                 put("db_path", dbPath)
@@ -3494,7 +3595,7 @@ class DownloadOrchestrator(
     /**
      * Find the task ID for an ASIN from the database
      */
-    private fun findTaskIdForAsin(asin: String): String? {
+    internal fun findTaskIdForAsin(asin: String): String? {
         return try {
             val listParams = JSONObject().apply {
                 put("db_path", dbPath)

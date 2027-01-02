@@ -12,6 +12,17 @@ private const val TAG = "AudioValidation"
 /** More decode errors than this and the file is corrupt; stop decoding early. */
 private const val MAX_ERRORS_BEFORE_ABORT = 50
 
+/** How far a file's length may differ from the length its licence announced. */
+private const val DURATION_TOLERANCE_SEC = 5.0
+
+private fun formatLength(seconds: Double): String {
+    val total = seconds.toLong().coerceAtLeast(0)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) "${h}h ${m}m" else "${m}m ${s}s"
+}
+
 /** Result of the post-conversion corruption check. */
 data class AudioValidationResult(
     val isValid: Boolean,
@@ -27,18 +38,44 @@ data class AudioValidationResult(
  * The "validation_level" preference is "off" to skip validation; any other value
  * (including the retired "full" / "quick") validates. Progress + ETA come from FFmpeg's
  * statistics.
+ *
+ * [decode] false: the file is held to its container instead of decoded, for a codec
+ * this FFmpeg has no decoder for (xHE-AAC). The stream must then exist, every audio
+ * packet must demux, and, when [expectedDurationSec] is known, the file's length must
+ * be within a few seconds of it — a wrongly rebuilt or truncated file is short, and
+ * one of garbage is not this long.
  */
 suspend fun validateAudioFile(
     context: Context,
     filePath: String,
     isCancelled: () -> Boolean = { false },
+    decode: Boolean = true,
+    expectedDurationSec: Double? = null,
+    // Last, so callers may pass it as a trailing lambda.
     onProgress: (pct: Int, etaSec: Int) -> Unit = { _, _ -> },
 ): AudioValidationResult = withContext(Dispatchers.IO) {
     try {
         Log.d(TAG, "Validating audio file: $filePath")
 
-        val probeSession = com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(filePath)
-        val duration = probeSession.mediaInformation?.duration?.toDoubleOrNull() ?: 0.0
+        // xHE-AAC has no decoder in this FFmpeg. Read its duration with Android's metadata
+        // reader instead of FFprobe, which keeps the FFmpegKit JNI session count low; a
+        // long-lived download process otherwise exhausts FFmpegKit's weak-global table.
+        val duration = if (!decode) {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(filePath)
+                retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()?.div(1000.0) ?: expectedDurationSec ?: 0.0
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not read the container duration; using the licence's", e)
+                expectedDurationSec ?: 0.0
+            } finally {
+                runCatching { retriever.release() }
+            }
+        } else {
+            val probeSession = com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(filePath)
+            probeSession.mediaInformation?.duration?.toDoubleOrNull() ?: 0.0
+        }
         if (duration <= 0) {
             Log.e(TAG, "Invalid duration: $duration")
             return@withContext AudioValidationResult(false, -1, "Could not determine file duration", 0.0)
@@ -51,6 +88,39 @@ suspend fun validateAudioFile(
             Log.d(TAG, "Validation skipped (setting=off)")
             onProgress(100, 0)
             return@withContext AudioValidationResult(true, 0, "Validation skipped by setting", duration)
+        }
+
+        if (!decode) {
+            val expected = expectedDurationSec
+            if (expected != null && expected > 0 && kotlin.math.abs(duration - expected) > DURATION_TOLERANCE_SEC) {
+                Log.e(TAG, "Length $duration s is not the announced $expected s")
+                return@withContext AudioValidationResult(
+                    false, -1,
+                    "The file is ${formatLength(duration)} long; its licence says ${formatLength(expected)}", duration
+                )
+            }
+
+            // FFmpeg 6 can demux USAC/xHE-AAC but has no decoder for it. Copy the audio
+            // packets to the null muxer so every packet is read and its size checked
+            // against the file, without decoding or re-encoding. This catches a
+            // truncated or wrongly rebuilt file that still has a plausible duration.
+            Log.d(TAG, "Parsing audio packets (no decoder for this codec here)")
+            val parseCommand = "-v error -xerror -i \"$filePath\" -map 0:a:0 -c:a copy -f null -"
+            val parseSession = com.arthenica.ffmpegkit.FFmpegKit.execute(parseCommand)
+            if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(parseSession.returnCode)) {
+                val detail = parseSession.allLogsAsString.trim().take(500)
+                Log.e(TAG, "Audio packet parse failed (${parseSession.returnCode}): $detail")
+                return@withContext AudioValidationResult(
+                    false, -1,
+                    "Could not parse the audio packets: ${detail.ifBlank { "FFmpeg failed" }}", duration
+                )
+            }
+
+            Log.d(TAG, "Validated on the container and audio packet index (no decoder for this codec here)")
+            onProgress(100, 0)
+            return@withContext AudioValidationResult(
+                true, 0, "Validated on container, length and audio packet index", duration
+            )
         }
 
         // Single full-decode pass — NOT per-point seeking. On FFmpegKit's ffmpeg build an

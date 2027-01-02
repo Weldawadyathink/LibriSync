@@ -10,6 +10,7 @@ import org.json.JSONObject
  * into a finished file:
  *  - [PlainPart]  — copy as-is (LibriVox mp3, Libro.fm packaged m4b)
  *  - [AaxcPart]   — FFmpeg-decrypt with key/iv (Audible)
+ *  - [ExtensionPart] — finished by the build's [BuildExtension] (see docs/widevine-builds.md)
  *  - [ZipPart]    — a ZIP of audio files, extracted into the book folder
  *
  * A plan with [DownloadPlan.joinParts] set is one recording split across plain parts
@@ -43,6 +44,19 @@ sealed class DownloadPart {
         val key: String,
         val iv: String,
         val filename: String,
+    ) : DownloadPart()
+
+    /**
+     * A delivery only the build's [BuildExtension] can finish: it read the part from the
+     * plan and finishes it after the download. Shared code downloads it and carries
+     * [facts] from the licence to the finalize step untouched.
+     */
+    data class ExtensionPart(
+        override val url: String,
+        override val headers: Map<String, String>,
+        val filename: String,
+        /** What the extension read from the plan or licence for this part; opaque here. */
+        val facts: Map<String, Any?>,
     ) : DownloadPart()
 
     data class ZipPart(
@@ -104,7 +118,7 @@ data class DownloadPlan(
                         )
                     )
                     "zip" -> parts.add(DownloadPart.ZipPart(p.getString("url"), headers))
-                    else -> {}
+                    else -> buildExtension?.readPart(p.optString("kind"), p, headers)?.let { parts.add(it) }
                 }
                 if (parts.size > before) partSizes.add(p.optLong("content_size", 0L))
             }
