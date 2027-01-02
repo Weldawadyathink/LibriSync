@@ -16,6 +16,9 @@ This guide explains how to build and install release versions of LibriSync.
 
 ## Build Options
 
+These builds contain no Widevine unless you ask for it: see
+[docs/widevine-builds.md](docs/widevine-builds.md).
+
 ### Option 1: Quick Debug-Signed Release (Fastest)
 
 For testing release mode with debug signing:

@@ -4,8 +4,9 @@
 
 Sign-ins are iPhone by default. In **Accounts → Add Account → Audible**, open **Advanced**
 and tick **Enable Widevine Support (Experimental)** to register as Android instead: Audible
-gives its Widevine editions to Android registrations only. Builds for Google Play don't offer
-this (`extra.enableWidevine` in `app.config.js`). Each account has its own registration.
+gives its Widevine editions to Android registrations only. Builds for Google Play don't
+contain this option ([docs/widevine-builds.md](docs/widevine-builds.md)); the Android
+registration itself is in every build. Each account has its own registration.
 
 To change it, open the account under **Accounts**, choose **Sign In Again** and use the same
 Amazon login. LibriSync keeps the account's library, downloads and additional marketplaces.
