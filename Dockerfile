@@ -101,14 +101,22 @@ RUN if [ -n "$GIT_REPO" ]; then \
 # Install Node.js dependencies
 RUN npm ci
 
-# Set APP_VERSION, GITHUB_RELEASE and ENABLE_SERVER_MODE as environment variables
-# (read by app.config.js). Connected mode is on unless ENABLE_SERVER_MODE=false.
+# Set APP_VERSION, GITHUB_RELEASE, ENABLE_SERVER_MODE and ENABLE_WIDEVINE as environment
+# variables (read by app.config.js and scripts/widevine.js). Connected mode is on unless
+# ENABLE_SERVER_MODE=false. Widevine is off unless one of its two variables is true.
 ARG APP_VERSION
 ARG GITHUB_RELEASE=""
 ARG ENABLE_SERVER_MODE=""
+ARG ENABLE_WIDEVINE=""
+ARG BUNDLE_TYPE=apk
 ENV APP_VERSION=${APP_VERSION}
 ENV GITHUB_RELEASE=${GITHUB_RELEASE}
 ENV ENABLE_SERVER_MODE=${ENABLE_SERVER_MODE}
+ENV ENABLE_WIDEVINE=${ENABLE_WIDEVINE}
+
+# Fails here, not after the whole build, when these contradict each other (an AAB is for
+# Google Play and must not contain Widevine).
+RUN WIDEVINE="$(node scripts/widevine.js)" && echo "Widevine: $WIDEVINE"
 
 # Generate native Android project with Expo prebuild
 # This creates the android directory structure (will wipe existing android/) and
@@ -148,7 +156,6 @@ RUN if [ "$BUILD_TYPE" = "release" ] && [ -n "$KEYSTORE_FILE" ]; then \
 # The leading newline matters: the generated gradle.properties has none at its end, so a
 # plain append glued this onto `android.enableMinifyInReleaseBuilds=true`. That lost the
 # heap setting *and* turned R8 off in the GitHub APKs (v0.0.37; v0.0.38 ran out of memory).
-ARG BUNDLE_TYPE=apk
 RUN if [ "$BUILD_TYPE" = "release" ] && [ "$BUNDLE_TYPE" = "aab" ]; then \
         echo "Building release AAB..."; \
         cd android && ./gradlew bundleRelease; \
@@ -160,6 +167,14 @@ RUN if [ "$BUILD_TYPE" = "release" ] && [ "$BUNDLE_TYPE" = "aab" ]; then \
     else \
         echo "Building debug APK..."; \
         cd android && ./gradlew assembleDebug; \
+    fi
+
+# Look into the finished files: a Play bundle with a trace of Widevine, or a GitHub APK
+# without it, fails the build.
+RUN if [ "$BUILD_TYPE" = "release" ] && [ "$BUNDLE_TYPE" = "aab" ]; then \
+        python3 scripts/check-widevine.py --expect off android/app/build/outputs/bundle/release/*.aab; \
+    elif [ "$BUILD_TYPE" = "release" ]; then \
+        python3 scripts/check-widevine.py --expect "$(node scripts/widevine.js)" android/app/build/outputs/apk/release/*.apk; \
     fi
 
 # Final stage - lighter image with just the build artifacts

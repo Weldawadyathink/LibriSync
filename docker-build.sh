@@ -31,6 +31,8 @@ show_help() {
     echo "  BUILD_TYPE  Build type: 'debug' or 'release' (default: debug)"
     echo "  BUNDLE_TYPE Bundle type: 'apk' or 'aab' (default: apk)"
     echo "  ENABLE_SERVER_MODE  'false' to leave out connected mode (on by default, GitHub and Play)"
+    echo "  GITHUB_RELEASE      'true' for a GitHub release: in-app update check, and Widevine"
+    echo "  ENABLE_WIDEVINE     'true' to include Widevine in another APK (off by default, refused for an AAB)"
     echo ""
     echo -e "${YELLOW}Examples:${NC}"
     echo "  # Build debug APK from git repository"
@@ -94,6 +96,7 @@ build_app() {
     echo -e "${YELLOW}Build Type: ${BUILD_TYPE:-debug}${NC}"
     echo -e "${YELLOW}Bundle Type: ${BUNDLE_TYPE:-apk}${NC}"
     echo -e "${YELLOW}Server mode: $([ "${ENABLE_SERVER_MODE:-}" = false ] && echo off || echo on)${NC}"
+    echo -e "${YELLOW}Widevine: $([ "${GITHUB_RELEASE:-}" = true ] || [ "${ENABLE_WIDEVINE:-}" = true ] && echo on || echo off)${NC}"
     echo ""
 
     # Create output directory
