@@ -40,6 +40,8 @@ pub mod signing;
 pub mod signin_cookies;
 pub mod device_code;
 pub mod marketplaces;
+#[cfg(feature = "widevine")]
+pub mod widevine;
 
 // Re-export commonly used types
 pub use auth::{Account, Identity};

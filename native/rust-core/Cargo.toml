@@ -28,7 +28,7 @@ required-features = ["widevine"]
 default = []
 # Widevine, for the app builds that may contain it. Keep it out of `default`: Google Play
 # builds and LibriSync Server build without it. See docs/widevine-builds.md.
-widevine = []
+widevine = ["dep:roxmltree"]
 cli = ["clap", "tokio/full"]
 
 [dependencies]
@@ -103,10 +103,18 @@ pkcs8 = { version = "0.10", features = ["std", "pem"] }
 # CLI dependencies (desktop only)
 clap = { version = "4.5", features = ["derive"], optional = true }
 regex = "1.11.3"
+# MPEG-DASH (MPD) manifest parsing for Widevine licences (api/widevine.rs); the
+# `widevine` feature.
+roxmltree = { version = "0.20", optional = true }
 
 # statvfs for the pipeline's free-space check (src/pipeline/fsutil.rs).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Rust's `log` output goes to logcat on Android: the JNI bridge installs this logger
+# when the library is loaded (see `JNI_OnLoad` in src/jni_bridge.rs).
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.14"
 
 [build-dependencies]
 uniffi = { version = "0.28", features = ["build"] }
