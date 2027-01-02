@@ -12,9 +12,8 @@ Start an entry with "GitHub version only:" when it isn't in the Google Play vers
 - GitHub version only: Enable Widevine Support (Experimental), under Advanced when you sign
   in to Audible, prepares an account for xHE-AAC and Dolby Atmos downloads in a later
   version. Use Sign In Again to change it later and keep your library and downloads.
-- Fixed: a download folder on RSAF stays usable after an app update. Android kept the
-  folder grant but hid the RSAF provider from the updated app, so it looked as though the
-  folder had been deleted and had to be chosen again.
+- Fixed: LibriSync could lose access to a download folder from a storage app like
+  RSAF after an update, forcing you to choose the folder again.
 
 ## v0.0.39
 
