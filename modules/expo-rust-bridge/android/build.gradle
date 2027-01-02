@@ -18,6 +18,19 @@ repositories {
   mavenCentral()
 }
 
+// Whether this build includes Widevine: true or false from scripts/widevine.js, which
+// decides for every layer. See docs/widevine-builds.md.
+def widevineFlag = providers.exec {
+  workingDir = file('../../..')
+  commandLine 'node', 'scripts/widevine.js'
+  ignoreExitValue = true
+}
+def widevineAnswer = widevineFlag.standardOutput.asText.get().trim()
+if (!(widevineAnswer in ['true', 'false'])) {
+  throw new GradleException(widevineFlag.standardError.asText.get().trim())
+}
+def widevine = widevineAnswer == 'true'
+
 android {
   namespace 'expo.modules.rustbridge'
   compileSdkVersion 36
@@ -30,6 +43,42 @@ android {
   sourceSets {
     main {
       jniLibs.srcDirs = ['../../../android/app/src/main/jniLibs']
+      // One of the two defines `buildExtension`; the other isn't compiled at all.
+      java.srcDirs += widevine ? 'src/widevine/java' : 'src/standard/java'
+    }
+    if (widevine) {
+      test.java.srcDirs += 'src/testWidevine/java'
+    }
+  }
+}
+
+// The Rust library is built separately, so make sure it was built the same way.
+def checkRustLibrary = tasks.register('checkWidevineInRustLibrary') {
+  def libraries = fileTree('../../../android/app/src/main/jniLibs') { include '*/librust_core.so' }
+  doLast {
+    libraries.each { library ->
+      def found = new String(library.bytes, 'ISO-8859-1').contains('LIBRISYNC_WIDEVINE')
+      if (found != widevine) {
+        throw new GradleException("$library was built ${found ? 'with' : 'without'} Widevine, but this " +
+          "build is ${widevine ? 'with' : 'without'} it. Run scripts/build-rust-android.sh with the " +
+          'same GITHUB_RELEASE and ENABLE_WIDEVINE as Gradle.')
+      }
+    }
+  }
+}
+tasks.matching { it.name ==~ /merge\w+JniLibFolders/ }.configureEach { dependsOn checkRustLibrary }
+
+// Gradle can't see that metro.config.js reads the switch, and would reuse the other bundle.
+rootProject.findProject(':app')?.tasks?.matching { it.name ==~ /createBundle\w+JsAndAssets/ }?.configureEach {
+  inputs.property('widevine', widevine)
+}
+
+// An app bundle is for Google Play, however the build was started.
+if (widevine) {
+  gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.path ==~ /:app:package\w*Bundle/ }) {
+      throw new GradleException('An AAB is for Google Play and must not contain Widevine. ' +
+        'Unset GITHUB_RELEASE and ENABLE_WIDEVINE.')
     }
   }
 }

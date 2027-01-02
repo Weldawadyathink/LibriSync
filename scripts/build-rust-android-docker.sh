@@ -19,6 +19,14 @@ ANDROID_LIBS_DIR="$PROJECT_ROOT/android/app/src/main/jniLibs"
 RUST_TARGETS=("aarch64-linux-android" "armv7-linux-androideabi" "i686-linux-android" "x86_64-linux-android")
 ANDROID_ARCHS=("arm64-v8a" "armeabi-v7a" "x86" "x86_64")
 
+# Widevine is a cargo feature, on or off as scripts/widevine.js decides for every layer.
+WIDEVINE="$(node "$PROJECT_ROOT/scripts/widevine.js")"
+CARGO_FEATURES=""
+if [ "$WIDEVINE" = "true" ]; then
+    CARGO_FEATURES="--features widevine"
+fi
+echo -e "${YELLOW}Widevine: $WIDEVINE${NC}"
+
 # Check if NDK is available
 if [ -z "$ANDROID_NDK_HOME" ] && [ -z "$ANDROID_NDK_ROOT" ]; then
     echo -e "${RED}Error: ANDROID_NDK_HOME or ANDROID_NDK_ROOT not set${NC}"
@@ -75,7 +83,7 @@ for i in "${!RUST_TARGETS[@]}"; do
 
     echo -e "${GREEN}Building for $target ($arch)...${NC}"
 
-    cargo build --release --target "$target"
+    cargo build --release --target "$target" $CARGO_FEATURES
 
     # Create jniLibs directory for this architecture
     mkdir -p "$ANDROID_LIBS_DIR/$arch"
