@@ -19,8 +19,16 @@ name = "librisync-cli"
 path = "src/bin/cli.rs"
 required-features = ["cli"]
 
+# Can ask Audible for a Widevine licence.
+[[example]]
+name = "api_probe"
+required-features = ["widevine"]
+
 [features]
 default = []
+# Widevine, for the app builds that may contain it. Keep it out of `default`: Google Play
+# builds and LibriSync Server build without it. See docs/widevine-builds.md.
+widevine = []
 cli = ["clap", "tokio/full"]
 
 [dependencies]

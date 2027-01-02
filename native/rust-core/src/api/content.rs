@@ -226,6 +226,9 @@ where
 /// - `Adrm` - Audible DRM (AAX and AAXC formats)
 /// - `Widevine` - Widevine DRM (MPEG-DASH format)
 /// - `Mpeg` and other values indicate unencrypted content
+///
+/// `Widevine` exists only with the `widevine` feature. Without it, that answer is read as
+/// [`DrmType::Other`], like any scheme this build doesn't know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DrmType {
     /// Audible DRM (AAX/AAXC format)
@@ -236,6 +239,7 @@ pub enum DrmType {
 
     /// Widevine DRM (MPEG-DASH format)
     /// Requires Widevine CDM for decryption
+    #[cfg(feature = "widevine")]
     #[serde(rename = "Widevine")]
     Widevine,
 
@@ -247,12 +251,16 @@ pub enum DrmType {
     /// Some older audiobooks or podcasts
     #[serde(rename = "None")]
     None,
+
+    /// A scheme this build can't decrypt. Never requested, only read.
+    #[serde(other)]
+    Other,
 }
 
 impl DrmType {
     /// Check if content is encrypted
     pub fn is_encrypted(&self) -> bool {
-        matches!(self, DrmType::Adrm | DrmType::Widevine)
+        matches!(self, DrmType::Adrm) || self.is_stream_only()
     }
 
     /// Check if content requires activation bytes (AAX)
@@ -260,7 +268,17 @@ impl DrmType {
         matches!(self, DrmType::Adrm)
     }
 
+    /// Protected audio Audible delivers as a stream, without an offline download URL.
+    pub fn is_stream_only(&self) -> bool {
+        #[cfg(feature = "widevine")]
+        if self.is_widevine() {
+            return true;
+        }
+        matches!(self, DrmType::Other)
+    }
+
     /// Check if content uses Widevine CDM
+    #[cfg(feature = "widevine")]
     pub fn is_widevine(&self) -> bool {
         matches!(self, DrmType::Widevine)
     }
@@ -270,9 +288,11 @@ impl DrmType {
     pub fn api_name(&self) -> &'static str {
         match self {
             DrmType::Adrm => "Adrm",
+            #[cfg(feature = "widevine")]
             DrmType::Widevine => "Widevine",
             DrmType::Mpeg => "Mpeg",
             DrmType::None => "None",
+            DrmType::Other => "Other",
         }
     }
 }
@@ -1486,15 +1506,33 @@ mod tests {
     #[test]
     fn test_drm_type_checks() {
         assert!(DrmType::Adrm.is_encrypted());
-        assert!(DrmType::Widevine.is_encrypted());
+        assert!(DrmType::Other.is_encrypted());
         assert!(!DrmType::Mpeg.is_encrypted());
         assert!(!DrmType::None.is_encrypted());
 
         assert!(DrmType::Adrm.requires_activation_bytes());
-        assert!(!DrmType::Widevine.requires_activation_bytes());
+        assert!(!DrmType::Other.requires_activation_bytes());
 
+        assert!(DrmType::Other.is_stream_only());
+        assert!(!DrmType::Mpeg.is_stream_only());
+        assert!(!DrmType::Adrm.is_stream_only());
+    }
+
+    #[test]
+    fn a_scheme_this_build_does_not_know_still_parses() {
+        let parse = |name: &str| serde_json::from_value::<DrmType>(serde_json::json!(name)).unwrap();
+        assert_eq!(parse("Adrm"), DrmType::Adrm);
+        assert_eq!(parse("SomethingNew"), DrmType::Other);
+        assert!(parse("Widevine").is_stream_only());
+        assert_eq!(parse("Widevine") == DrmType::Other, !cfg!(feature = "widevine"));
+    }
+
+    #[cfg(feature = "widevine")]
+    #[test]
+    fn widevine_is_encrypted_without_activation_bytes() {
         assert!(DrmType::Widevine.is_widevine());
-        assert!(!DrmType::Mpeg.is_widevine());
+        assert!(DrmType::Widevine.is_encrypted());
+        assert!(!DrmType::Widevine.requires_activation_bytes());
         assert!(!DrmType::Adrm.is_widevine());
     }
 

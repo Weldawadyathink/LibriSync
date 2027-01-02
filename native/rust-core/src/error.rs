@@ -161,6 +161,7 @@ pub enum LibationError {
     InvalidDrmFormat(String),
 
     /// Widevine CDM operational error (maps to C# exceptions in Cdm.cs)
+    #[cfg(feature = "widevine")]
     #[error("Widevine CDM error: {message}")]
     WidevineCdmError {
         message: String,
@@ -169,6 +170,7 @@ pub enum LibationError {
     },
 
     /// Invalid Widevine CDM file format (maps to InvalidDataException in Device.cs)
+    #[cfg(feature = "widevine")]
     #[error("Invalid CDM file: {reason}")]
     InvalidCdmFile {
         reason: String,
@@ -237,7 +239,7 @@ pub enum LibationError {
     /// soon fails the same way, so callers defer the title rather than retrying it.
     /// `reason` keeps Audible's own error(s).
     /// Reference: Libation 4bd7796f / 824ff10d (`DownloadFailureKind.AssetUnavailable`).
-    #[error("Audible has this title, but not in a format LibriSync can download yet (a pre-order not yet released, or a title only offered with Widevine DRM). {reason}")]
+    #[error("Audible has this title, but not in a format LibriSync can download yet (a pre-order not yet released, or a title Audible only offers for streaming). {reason}")]
     LicenseAssetUnavailable { reason: String },
 
     /// Server returned unexpected status code (maps to WebException in NetworkFileStream.cs)
@@ -630,6 +632,7 @@ impl LibationError {
     }
 
     /// Create a WidevineCdmError
+    #[cfg(feature = "widevine")]
     pub fn cdm_error<S: Into<String>>(message: S, operation: Option<String>) -> Self {
         LibationError::WidevineCdmError {
             message: message.into(),
@@ -638,6 +641,7 @@ impl LibationError {
     }
 
     /// Create an InvalidCdmFile error
+    #[cfg(feature = "widevine")]
     pub fn invalid_cdm_file<S: Into<String>>(
         reason: S,
         expected: Option<String>,
@@ -702,12 +706,14 @@ impl LibationError {
 
     /// Check if error is related to DRM/crypto operations
     pub fn is_crypto_error(&self) -> bool {
+        #[cfg(feature = "widevine")]
+        if matches!(self, LibationError::WidevineCdmError { .. } | LibationError::InvalidCdmFile { .. }) {
+            return true;
+        }
         matches!(
             self,
             LibationError::DecryptionFailed(_)
                 | LibationError::InvalidDrmFormat(_)
-                | LibationError::WidevineCdmError { .. }
-                | LibationError::InvalidCdmFile { .. }
                 | LibationError::ActivationBytesNotFound(_)
                 | LibationError::InvalidLicense(_)
                 | LibationError::InvalidSignature

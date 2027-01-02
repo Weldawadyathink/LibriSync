@@ -7,9 +7,9 @@
 //! The account comes from a JSON file exported from the device DB. It contains live
 //! credentials: keep it outside the repo and delete it afterwards.
 //!
-//!   cargo run --example api_probe -- --account /path/account.json customer
-//!   cargo run --example api_probe -- --account /path/account.json license --asin B002VA9SWS
-//!   cargo run --example api_probe -- --account /path/account.json license --asin B002VA9SWS --variant app
+//!   cargo run --features widevine --example api_probe -- --account /path/account.json customer
+//!   cargo run --features widevine --example api_probe -- --account /path/account.json license --asin B002VA9SWS
+//!   cargo run --features widevine --example api_probe -- --account /path/account.json license --asin B002VA9SWS --variant app
 //!
 //! `license` issues ONE licence request per run. Audible counts them; do not loop it.
 //!
@@ -183,7 +183,7 @@ async fn register(profile_name: &str, out_path: &str) -> Result<(), Box<dyn std:
             println!("Sign in here, and let it land on the blank maplanding page:\n");
             println!("{url}\n");
             println!("Then re-run with the code from the redirect URL:");
-            println!("  cargo run --example api_probe -- register --profile {profile_name} \\");
+            println!("  cargo run --features widevine --example api_probe -- register --profile {profile_name} \\");
             println!("    --out {out_path} --code <openid.oa2.authorization_code value>");
             println!("\n(or pass the whole redirect URL with --redirect '<url>')");
             println!("\npending state: {state_path}");

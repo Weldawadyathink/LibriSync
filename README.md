@@ -23,9 +23,10 @@ Sign in to Audible, Libro.fm and Chirp, with several accounts per store if you l
 book lands in one library with cover art, series, narrators and length, and you can filter by
 store or account. Audible podcasts are included.
 
-Choose **iPhone** (the default) or **Android** when signing in to Audible. Each account
-keeps its own [device registration](AUDIBLE_DEVICE_REGISTRATION.md). To switch one,
-open it under **Accounts** and choose **Sign In Again**.
+LibriSync signs in to Audible as an iPhone. **Enable Widevine Support (Experimental)**, under
+**Advanced** on the sign-in screen, signs in as an Android phone instead
+([how registration works](AUDIBLE_DEVICE_REGISTRATION.md)). To change it later, open the
+account under **Accounts** and choose **Sign In Again**. It isn't in the Google Play version.
 
 **Browse & download free audiobooks**
 Discover thousands of free public domain audiobooks from LibriVox. No account needed:

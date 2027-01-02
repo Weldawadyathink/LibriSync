@@ -4,10 +4,14 @@ All notable user-facing changes to LibriSync. Entries are phrased for the
 Google Play "What's new" field. Earlier entries were reconstructed from git
 history (no changelog was kept before v0.0.24), so wording is approximate.
 
+Start an entry with "GitHub version only:" when it isn't in the Google Play version.
+`scripts/release-notes.sh <version> --play` prints the notes for Google Play without it.
+
 ## Unreleased
 
-- Choose iPhone or Android when signing in to Audible. Each account remembers its own
-  choice. Use Sign In Again to switch devices and keep your library and downloads.
+- GitHub version only: Enable Widevine Support (Experimental), under Advanced when you sign
+  in to Audible, prepares an account for xHE-AAC and Dolby Atmos downloads in a later
+  version. Use Sign In Again to change it later and keep your library and downloads.
 
 ## v0.0.39
 

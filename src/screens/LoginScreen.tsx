@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, Alert, ActivityIndicator, TouchableOpacity, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
-import { Ionicons } from '@expo/vector-icons';
 import {
   getAudibleRegistrationOptions,
   initiateOAuth,
@@ -18,6 +17,7 @@ import { DEMO_ACCOUNT } from '../services/demo/demoData';
 import { useStyles } from '../hooks/useStyles';
 import { useTheme } from '../styles/theme';
 import type { Theme } from '../hooks/useStyles';
+import widevine from '../widevine';
 
 interface LoginScreenProps {
   onLoginSuccess: (account: Account) => void;
@@ -67,6 +67,14 @@ export default function LoginScreen({
   const [choice, setChoice] = useState<AudibleFamily>();
   const preferred = choice ?? initialFamily;
   const family = preferred && options?.available.includes(preferred) ? preferred : options?.default_family;
+  const fixedRegion = regionCode
+    ? REGIONS.find((region) => region.code === regionCode.toLowerCase()) ?? null
+    : null;
+  // A store we don't list: signing in to any other would be another account, so offer
+  // nothing (not the full picker, and not Demo Mode) and say why.
+  const unknownRegion = !!regionCode && !fixedRegion;
+  const offeredRegions = fixedRegion ? [fixedRegion] : unknownRegion ? [] : REGIONS;
+
   const [isLoading, setIsLoading] = useState(false);
   const [signIn, setSignIn] = useState<SignIn | null>(null);
   const [cookiesReady, setCookiesReady] = useState(false);
@@ -77,14 +85,6 @@ export default function LoginScreen({
     attempt: SignIn;
     phase: 'blank' | 'preparing' | 'ready' | 'exchanging';
   } | null>(null);
-
-  const fixedRegion = regionCode
-    ? REGIONS.find((region) => region.code === regionCode.toLowerCase()) ?? null
-    : null;
-  // A store we don't list: signing in to any other would be another account, so offer
-  // nothing (not the full picker, and not Demo Mode) and say why.
-  const unknownRegion = !!regionCode && !fixedRegion;
-  const offeredRegions = fixedRegion ? [fixedRegion] : unknownRegion ? [] : REGIONS;
 
   // The picker follows profile updates. An open WebView keeps the registration
   // Rust chose for its serial until the user finishes or goes back.
@@ -242,36 +242,6 @@ export default function LoginScreen({
             </Text>
           )}
 
-          {!unknownRegion && options && (
-            <View style={styles.devicePicker}>
-              <Text style={styles.deviceLabel}>Register this account as</Text>
-              <View style={styles.deviceRow} accessibilityRole="radiogroup">
-                {options.available.map((option) => {
-                  const selected = option === family;
-                  const name = option === 'iphone' ? 'iPhone' : 'Android';
-                  return (
-                    <TouchableOpacity
-                      key={option}
-                      accessibilityRole="radio"
-                      accessibilityLabel={name}
-                      accessibilityState={{ checked: selected }}
-                      style={[styles.deviceOption, selected && { borderColor: colors.accent }]}
-                      onPress={() => setChoice(option)}
-                      disabled={isLoading}
-                    >
-                      <Ionicons
-                        name={selected ? 'radio-button-on' : 'radio-button-off'}
-                        color={selected ? colors.accent : colors.textSecondary}
-                        size={20}
-                      />
-                      <Text style={styles.regionName}>{name}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-          )}
-
           {onCancel && (
             <TouchableOpacity
               style={styles.cancelButton}
@@ -307,6 +277,15 @@ export default function LoginScreen({
               </TouchableOpacity>
             ))}
           </View>
+
+          {widevine && !unknownRegion && (
+            <widevine.SignInOption
+              options={options}
+              family={family}
+              onChange={setChoice}
+              disabled={isLoading}
+            />
+          )}
 
           {isLoading && (
             <View style={styles.loadingContainer}>
@@ -373,31 +352,6 @@ const createStyles = (theme: Theme) => ({
     textAlign: 'center' as const,
     marginBottom: theme.spacing.xl,
     color: theme.colors.error,
-  },
-  devicePicker: {
-    gap: theme.spacing.sm,
-    marginBottom: theme.spacing.md,
-  },
-  deviceLabel: {
-    ...theme.typography.body,
-    fontWeight: '600' as const,
-    textAlign: 'center' as const,
-  },
-  deviceRow: {
-    flexDirection: 'row' as const,
-    gap: theme.spacing.sm,
-  },
-  deviceOption: {
-    flex: 1,
-    minHeight: 48,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    gap: theme.spacing.sm,
-    borderWidth: 1,
-    borderRadius: 12,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.backgroundSecondary,
   },
   // Same shape as a region card, with a subtle accent border to hint it's special.
   demoCard: {

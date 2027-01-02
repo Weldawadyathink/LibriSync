@@ -518,7 +518,9 @@ impl KeyData {
     /// ```
     pub fn file_type(&self, drm_type: DrmType) -> FileType {
         match drm_type {
+            #[cfg(feature = "widevine")]
             DrmType::Widevine => FileType::Dash,
+            DrmType::Other => FileType::Unknown,
             DrmType::Mpeg => FileType::Mp3,
             DrmType::Adrm => {
                 // AAX: 4-byte key, no IV
@@ -995,8 +997,8 @@ impl AudibleClient {
 
     /// A granted licence without an offline URL. It is an undeliverable asset only when
     /// the licence itself says so: no content reference (`acr` missing or null, as with a
-    /// pre-order) or a Widevine licence (whose audio comes from a DASH manifest, which
-    /// LibriSync can't use). Anything else is a licence we most likely asked for wrongly,
+    /// pre-order) or a licence for a stream (Widevine, whose audio comes from a DASH
+    /// manifest). Anything else is a licence we most likely asked for wrongly,
     /// and must fail loudly (`internal`) rather than be deferred as "not available yet".
     fn no_offline_url(asin: &str, license: &ContentLicense) -> LibationError {
         let has_acr = license
@@ -1015,11 +1017,12 @@ impl AudibleClient {
                 ),
             };
         }
-        if license.drm_type == DrmType::Widevine {
+        if license.drm_type.is_stream_only() {
             return LibationError::LicenseAssetUnavailable {
                 reason: format!(
-                    "[Audible granted only a Widevine licence for {asin}, without an offline \
-                     download URL]"
+                    "[Audible granted only a {:?} licence for {asin}, without an offline \
+                     download URL]",
+                    license.drm_type
                 ),
             };
         }
@@ -1233,7 +1236,8 @@ impl AudibleClient {
     /// # Arguments
     /// * `asin` - Audible product ID
     /// * `quality` - Download quality tier
-    /// * `prefer_widevine` - Request Widevine DRM if available
+    /// * `prefer_widevine` - Request Widevine DRM if available. An error in a build without
+    ///   the `widevine` feature
     ///
     /// # Returns
     /// Download license ready for use with download/decrypt operations
@@ -1253,10 +1257,12 @@ impl AudibleClient {
         quality: DownloadQuality,
         prefer_widevine: bool,
     ) -> Result<DownloadLicense> {
-        let drm_type = if prefer_widevine {
-            DrmType::Widevine
-        } else {
-            DrmType::Adrm
+        let drm_type = match prefer_widevine {
+            #[cfg(feature = "widevine")]
+            true => DrmType::Widevine,
+            #[cfg(not(feature = "widevine"))]
+            true => return Err(LibationError::not_implemented("This build can't request that licence")),
+            false => DrmType::Adrm,
         };
         let request = Self::download_license_request(quality, drm_type);
 
@@ -1465,6 +1471,7 @@ impl AudibleClient {
 
         // No keys - check DRM type
         match license.drm_type {
+            #[cfg(feature = "widevine")]
             DrmType::Widevine => FileType::Dash,
             DrmType::Mpeg => FileType::Mp3,
             DrmType::None => FileType::Mp3,
@@ -1561,6 +1568,7 @@ pub enum OutputFormat {
 /// - AudibleUtilities/Widevine/Device.cs
 /// - AudibleUtilities/Widevine/LicenseProtocol.cs (protobuf definitions)
 /// - AudibleUtilities/Widevine/MpegDash.cs (DASH manifest parsing)
+#[cfg(feature = "widevine")]
 impl AudibleClient {
     /// Request Widevine DRM license (exchange challenge for keys)
     ///
@@ -1664,6 +1672,7 @@ mod tests {
         assert_eq!(key_data.file_type(DrmType::Adrm), FileType::Aaxc);
     }
 
+    #[cfg(feature = "widevine")]
     #[test]
     fn test_key_data_file_type_widevine() {
         let key_data = KeyData {

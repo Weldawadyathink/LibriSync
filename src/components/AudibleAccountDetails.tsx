@@ -18,6 +18,7 @@ import {
   registrationStatus,
 } from '../services/providers/audible';
 import { isDemoAccount } from '../services/demo/demoMode';
+import widevine from '../widevine';
 
 interface Props {
   account: Account;
@@ -226,15 +227,13 @@ export default function AudibleAccountDetails({ account, onAccountUpdated, onSig
       {!!onSignInAgain && (
         <View style={styles.card}>
           <Text style={styles.label}>Sign-in</Text>
-          {registration?.family && (
-            <Text style={styles.value}>
-              {registration.family === 'iphone' ? 'iPhone' : 'Android'}
-            </Text>
+          {widevine && registration?.family === 'android' && (
+            <Text style={styles.value}>{widevine.androidAccountNote}</Text>
           )}
           <Text style={styles.caption}>
             {legacyRegistration
               ? 'This account uses an old registration that Audible refuses downloads to. '
-              : 'Sign in again to change the device registered for this account. '}
+              : 'Replace this account\'s registration if Audible stops accepting it. '}
             {hasExtraMarketplaces
               ? 'Use the same Amazon login to keep your library, downloads and the '
                 + 'other marketplaces this account reads. Signing out and back in '

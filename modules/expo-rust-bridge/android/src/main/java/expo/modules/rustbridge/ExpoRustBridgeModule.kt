@@ -49,6 +49,8 @@ class ExpoRustBridgeModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExpoRustBridge")
 
+    buildExtension?.define(this)
+
     // ============================================================================
     // AUTHENTICATION FUNCTIONS
     // ============================================================================
